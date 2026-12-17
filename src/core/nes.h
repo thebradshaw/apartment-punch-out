@@ -1,0 +1,52 @@
+#pragma once
+#include <cstdint>
+#include <memory>
+#include <string>
+
+#include "core/cart.h"
+#include "core/cpu6502.h"
+#include "core/mapper.h"
+#include "core/ppu.h"
+
+namespace apo {
+
+// Standard controller bits, in the order the NES shifts them out.
+enum Button : uint8_t {
+  kA = 1, kB = 2, kSelect = 4, kStart = 8, kUp = 16, kDown = 32, kLeft = 64, kRight = 128
+};
+
+class Nes : public Bus {
+ public:
+  bool load(const std::string& rom_path, std::string& err);
+  void reset();
+
+  // Runs until the PPU finishes a frame. Input is sampled when the game
+  // strobes the controller, so set it right before calling this.
+  void run_frame();
+
+  void set_buttons(int port, uint8_t buttons) { pad_state_[port & 1] = buttons; }
+
+  const Cartridge& cart() const { return cart_; }
+  const Ppu& ppu() const { return *ppu_; }
+  const Cpu6502& cpu() const { return *cpu_; }
+
+  uint8_t read(uint16_t addr) override;
+  void write(uint16_t addr, uint8_t v) override;
+
+  const uint8_t* ram() const { return ram_; }
+
+ private:
+  void clock_ppu(int cpu_cycles);
+
+  Cartridge cart_;
+  std::unique_ptr<LatchMapper> mapper_;
+  std::unique_ptr<Ppu> ppu_;
+  std::unique_ptr<Cpu6502> cpu_;
+  uint8_t ram_[0x800] = {};
+  uint8_t pad_state_[2] = {};
+  uint8_t pad_shift_[2] = {};
+  bool strobe_ = false;
+  int dma_stall_ = 0;
+};
+
+}  // namespace apo

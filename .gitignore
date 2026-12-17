@@ -1,0 +1,12 @@
+# Never commit game data. Players supply their own ROM.
+*.nes
+*.fds
+*.zip
+roms/
+build*/
+out/
+*.ppm
+*.png
+generated/
+.vs/
+.vscode/

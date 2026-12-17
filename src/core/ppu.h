@@ -1,0 +1,65 @@
+#pragma once
+#include <cstdint>
+
+#include "core/mapper.h"
+
+namespace apo {
+
+// NES picture processing unit (2C02). Renders one scanline at a time while
+// keeping pattern fetches in hardware order, which the MMC2/MMC4 latches need.
+class Ppu {
+ public:
+  static constexpr int kWidth = 256;
+  static constexpr int kHeight = 240;
+
+  explicit Ppu(LatchMapper& mapper) : mapper_(mapper) {}
+
+  uint8_t read_reg(uint16_t addr);
+  void write_reg(uint16_t addr, uint8_t v);
+  void write_oam(uint8_t index, uint8_t v) { oam_[index] = v; }
+
+  // Advances one PPU dot. Returns true at the start of vertical blank when
+  // an NMI should be raised.
+  bool tick();
+
+  bool frame_ready() { bool r = frame_done_; frame_done_ = false; return r; }
+  // 256x240 palette indices (0-63) for the last finished frame.
+  const uint8_t* frame() const { return frame_; }
+  uint64_t frame_count() const { return frame_count_; }
+
+ private:
+  uint8_t vram_read(uint16_t addr);
+  void vram_write(uint16_t addr, uint8_t v);
+  uint16_t nt_index(uint16_t addr) const;
+  void render_line(int line);
+  void eval_sprites(int line);
+  void inc_x();
+  void inc_y();
+
+  LatchMapper& mapper_;
+  uint8_t ctrl_ = 0, mask_ = 0, status_ = 0, oam_addr_ = 0;
+  uint16_t v_ = 0, t_ = 0;
+  uint8_t fine_x_ = 0;
+  bool w_ = false;
+  uint8_t read_buf_ = 0;
+  uint8_t open_bus_ = 0;
+
+  uint8_t nt_[0x800] = {};
+  uint8_t pal_[32] = {};
+  uint8_t oam_[256] = {};
+
+  int dot_ = 0, line_ = 261;
+  bool odd_ = false;
+  bool frame_done_ = false;
+  uint64_t frame_count_ = 0;
+  bool nmi_line_ = false;
+
+  // Sprites prepared for the current line.
+  struct LineSprite { uint8_t x, attr, lo, hi; bool zero; };
+  LineSprite line_spr_[8] = {};
+  int line_spr_count_ = 0;
+
+  uint8_t frame_[kWidth * kHeight] = {};
+};
+
+}  // namespace apo
