@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "core/apu.h"
 #include "core/cart.h"
@@ -36,9 +37,24 @@ class Nes : public Bus {
 
   const uint8_t* ram() const { return ram_; }
 
+  // Whole-machine snapshot, used by run-ahead (and later by netplay).
+  struct Snapshot {
+    std::unique_ptr<Cpu6502> cpu;
+    std::unique_ptr<Ppu> ppu;
+    std::unique_ptr<Apu> apu;
+    std::unique_ptr<LatchMapper> mapper;
+    uint8_t ram[0x800];
+    uint8_t pad_state[2], pad_shift[2];
+    bool strobe;
+    int dma_stall;
+  };
+  void save(Snapshot& s) const;
+  void load(const Snapshot& s);
+
   // Audio produced since the last call, mono float at the chosen rate.
   void set_sample_rate(double rate) { apu_->set_sample_rate(rate); }
   void take_audio(std::vector<float>& out) { apu_->take_samples(out); }
+  void discard_audio() { apu_->discard_samples(); }
 
  private:
   void clock(int cpu_cycles);

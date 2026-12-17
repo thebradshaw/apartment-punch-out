@@ -28,9 +28,12 @@ run's Artifacts.
 
 ## Run
 
-```
-apartment_punch_out path/to/your-rom.nes
-```
+Start `apartment_punch_out`. The launcher opens first. Put your ROMs next to
+the program (or in a `roms` folder beside it), drag them onto the window, or
+choose them from the launcher. Each ROM is recognised and stored under its
+version, so you can switch between the three games from the launcher.
+
+Settings are saved between runs. Esc in game returns to the launcher.
 
 | NES | Keyboard | Gamepad |
 |---|---|---|
@@ -40,7 +43,7 @@ apartment_punch_out path/to/your-rom.nes
 | Select | Right Shift | Back |
 | D-pad | Arrows or WASD | D-pad or left stick |
 
-F11 toggles fullscreen, Esc quits.
+F11 toggles fullscreen.
 
 `apo_headless <rom> [frames] [shot_every] [prefix]` runs the game without a
 window and writes screenshots, for automated testing.

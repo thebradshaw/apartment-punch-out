@@ -38,6 +38,11 @@ if(APO_BUILD_APP)
     set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
     FetchContent_MakeAvailable(SDL3)
   endif()
-  add_executable(apartment_punch_out WIN32 src/app/main.cpp)
+  add_executable(apartment_punch_out WIN32
+    src/app/main.cpp src/app/settings.cpp src/app/video.cpp src/app/launcher.cpp)
+  target_include_directories(apartment_punch_out PRIVATE src)
   target_link_libraries(apartment_punch_out PRIVATE apo_core SDL3::SDL3)
 endif()
+
+add_executable(apo_state_test tests/state_test.cpp)
+target_link_libraries(apo_state_test PRIVATE apo_core)

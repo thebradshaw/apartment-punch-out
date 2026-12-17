@@ -12,7 +12,7 @@ class Ppu {
   static constexpr int kWidth = 256;
   static constexpr int kHeight = 240;
 
-  explicit Ppu(LatchMapper& mapper) : mapper_(mapper) {}
+  explicit Ppu(LatchMapper& mapper) : mapper_(&mapper) {}
 
   uint8_t read_reg(uint16_t addr);
   void write_reg(uint16_t addr, uint8_t v);
@@ -25,6 +25,10 @@ class Ppu {
   bool frame_ready() { bool r = frame_done_; frame_done_ = false; return r; }
   // 256x240 palette indices (0-63) for the last finished frame.
   const uint8_t* frame() const { return frame_; }
+  // Same frame with sprites left out; used to extend the scene for widescreen.
+  const uint8_t* background() const { return bg_frame_; }
+  // True when the leftmost 8 background pixels were hidden on this line.
+  bool left_clipped(int line) const { return left_clip_[line]; }
   uint64_t frame_count() const { return frame_count_; }
 
  private:
@@ -36,7 +40,7 @@ class Ppu {
   void inc_x();
   void inc_y();
 
-  LatchMapper& mapper_;
+  LatchMapper* mapper_;
   uint8_t ctrl_ = 0, mask_ = 0, status_ = 0, oam_addr_ = 0;
   uint16_t v_ = 0, t_ = 0;
   uint8_t fine_x_ = 0;
@@ -60,6 +64,8 @@ class Ppu {
   int line_spr_count_ = 0;
 
   uint8_t frame_[kWidth * kHeight] = {};
+  uint8_t bg_frame_[kWidth * kHeight] = {};
+  bool left_clip_[kHeight] = {};
 };
 
 }  // namespace apo

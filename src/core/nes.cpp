@@ -1,5 +1,7 @@
 #include "core/nes.h"
 
+#include <cstring>
+
 namespace apo {
 
 bool Nes::load(const std::string& rom_path, std::string& err) {
@@ -13,6 +15,40 @@ bool Nes::load(const std::string& rom_path, std::string& err) {
 }
 
 void Nes::reset() { cpu_->reset(); }
+
+namespace {
+template <typename T>
+void copy_into(std::unique_ptr<T>& dst, const T& src) {
+  if (dst) *dst = src;
+  else dst = std::make_unique<T>(src);
+}
+}  // namespace
+
+void Nes::save(Snapshot& s) const {
+  copy_into(s.cpu, *cpu_);
+  copy_into(s.ppu, *ppu_);
+  copy_into(s.apu, *apu_);
+  copy_into(s.mapper, *mapper_);
+  std::memcpy(s.ram, ram_, sizeof ram_);
+  std::memcpy(s.pad_state, pad_state_, 2);
+  std::memcpy(s.pad_shift, pad_shift_, 2);
+  s.strobe = strobe_;
+  s.dma_stall = dma_stall_;
+}
+
+void Nes::load(const Snapshot& s) {
+  // Components hold pointers to each other inside this Nes, so copying them
+  // back in place keeps those links valid.
+  *cpu_ = *s.cpu;
+  *ppu_ = *s.ppu;
+  *apu_ = *s.apu;
+  *mapper_ = *s.mapper;
+  std::memcpy(ram_, s.ram, sizeof ram_);
+  std::memcpy(pad_state_, s.pad_state, 2);
+  std::memcpy(pad_shift_, s.pad_shift, 2);
+  strobe_ = s.strobe;
+  dma_stall_ = s.dma_stall;
+}
 
 uint8_t Nes::read(uint16_t addr) {
   if (addr < 0x2000) return ram_[addr & 0x7FF];

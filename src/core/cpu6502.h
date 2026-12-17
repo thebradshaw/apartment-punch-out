@@ -15,7 +15,7 @@ class Bus {
 // recompiler cannot prove at build time.
 class Cpu6502 {
  public:
-  explicit Cpu6502(Bus& bus) : bus_(bus) {}
+  explicit Cpu6502(Bus& bus) : bus_(&bus) {}
 
   void reset();
   void nmi() { nmi_pending_ = true; }
@@ -30,8 +30,8 @@ class Cpu6502 {
 
  private:
   enum : uint8_t { C = 1, Z = 2, I = 4, D = 8, B = 16, U = 32, V = 64, N = 128 };
-  uint8_t rd(uint16_t a_) { return bus_.read(a_); }
-  void wr(uint16_t a_, uint8_t v) { bus_.write(a_, v); }
+  uint8_t rd(uint16_t a_) { return bus_->read(a_); }
+  void wr(uint16_t a_, uint8_t v) { bus_->write(a_, v); }
   uint16_t rd16(uint16_t a_) { return uint16_t(rd(a_) | (rd(uint16_t(a_ + 1)) << 8)); }
   uint16_t rd16_bug(uint16_t a_) {
     uint16_t hi = (a_ & 0xFF00) | uint8_t(a_ + 1);
@@ -42,7 +42,7 @@ class Cpu6502 {
   void setzn(uint8_t v) { p = (p & ~(Z | N)) | (v ? 0 : Z) | (v & N); }
   void interrupt(uint16_t vec, bool brk);
 
-  Bus& bus_;
+  Bus* bus_;
   bool nmi_pending_ = false;
 };
 

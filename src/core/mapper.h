@@ -22,16 +22,8 @@ class LatchMapper {
 
   bool vertical_mirroring() const { return vertical_; }
 
-  struct State {
-    uint8_t prg_bank, chr[4], latch[2];
-    bool vertical;
-    uint8_t prg_ram[0x2000];
-  };
-  void save(State& s) const;
-  void load(const State& s);
-
  private:
-  Cartridge& cart_;
+  Cartridge* cart_;
   bool mmc4_;
   uint8_t prg_bank_ = 0;
   uint8_t chr_[4] = {0, 0, 0, 0};  // $B000 $C000 $D000 $E000

@@ -8,13 +8,13 @@ inline bool rendering(uint8_t mask) { return mask & 0x18; }
 
 uint16_t Ppu::nt_index(uint16_t addr) const {
   addr = (addr - 0x2000) & 0x0FFF;
-  if (mapper_.vertical_mirroring()) return addr & 0x07FF;
+  if (mapper_->vertical_mirroring()) return addr & 0x07FF;
   return uint16_t(((addr >> 1) & 0x0400) | (addr & 0x03FF));
 }
 
 uint8_t Ppu::vram_read(uint16_t addr) {
   addr &= 0x3FFF;
-  if (addr < 0x2000) return mapper_.ppu_read(addr);
+  if (addr < 0x2000) return mapper_->ppu_read(addr);
   if (addr < 0x3F00) return nt_[nt_index(addr)];
   uint8_t i = addr & 0x1F;
   if ((i & 0x13) == 0x10) i &= ~0x10;
@@ -120,9 +120,12 @@ void Ppu::render_line(int line) {
   }
 
   uint8_t* out = frame_ + line * kWidth;
+  uint8_t* bg_out = bg_frame_ + line * kWidth;
+  left_clip_[line] = !(mask_ & 0x02);
   const bool show_spr = mask_ & 0x10;
   for (int x = 0; x < 256; ++x) {
     uint8_t b = show_bg && (x >= 8 || (mask_ & 0x02)) ? bg[x + fine_x_] : 0;
+    bg_out[x] = pal_[(b & 3) ? b : 0] & ((mask_ & 1) ? 0x30 : 0x3F);
     uint8_t color = b;
     if (show_spr && (x >= 8 || (mask_ & 0x04))) {
       for (int i = 0; i < line_spr_count_; ++i) {
@@ -195,6 +198,9 @@ bool Ppu::tick() {
       uint8_t* out = frame_ + line_ * kWidth;
       uint8_t c = pal_[0];
       for (int x = 0; x < 256; ++x) out[x] = c;
+      uint8_t* bg_out = bg_frame_ + line_ * kWidth;
+      for (int x = 0; x < 256; ++x) bg_out[x] = c;
+      left_clip_[line_] = false;
     }
   }
 

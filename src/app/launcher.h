@@ -1,0 +1,44 @@
+#pragma once
+#include <SDL3/SDL.h>
+
+#include <string>
+
+#include "app/settings.h"
+
+namespace apo {
+
+// Pre-game menu: choose the game version and its ROM, display and latency
+// options. Drawn with SDL's built-in debug font so no font files ship.
+class Launcher {
+ public:
+  enum class Result { None, Start, Quit };
+
+  Launcher(SDL_Window* win, SDL_Renderer* ren, Settings& s) : win_(win), ren_(ren), s_(s) {}
+
+  // Handles one event; returns Start or Quit when the menu is done.
+  Result handle(const SDL_Event& e);
+  void draw();
+
+  // Checks a ROM file, stores it under its detected version, and selects it.
+  bool accept_rom(const std::string& path);
+  // Looks for ROMs next to the program and in a "roms" folder beside it.
+  void scan_for_roms();
+
+  const std::string& status() const { return status_; }
+
+ private:
+  void change(int item, int dir);
+  void activate(int item);
+  void open_file_dialog();
+  static void SDLCALL on_file_chosen(void* user, const char* const* files, int filter);
+
+  SDL_Window* win_;
+  SDL_Renderer* ren_;
+  Settings& s_;
+  int cursor_ = 0;
+  std::string status_;
+  std::string pending_path_;
+  SDL_Mutex* pending_lock_ = SDL_CreateMutex();
+};
+
+}  // namespace apo

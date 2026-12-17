@@ -14,13 +14,15 @@ Agreed 2026-12-17.
       player's ROM (generated code is never committed), with the interpreter as
       fallback and as the test oracle
 - [ ] Frame-by-frame comparison tests against a trusted emulator's output
-- [ ] Run-ahead to remove the game's built-in frame of input lag
+- [x] Run-ahead (0-2 frames) to remove the game's built-in input delay
 
-## 2. Modern presentation and launcher
-- Game logic at 60 Hz, display at 120 fps
-- Widescreen: extend the arena and crowd using the game's own tiles at runtime
-- CRT and scanline filters, optional borders
-- Launcher to pick the version, display and co-op options
+## 2. Modern presentation and launcher (in progress)
+- [x] Game logic at 60 Hz on its own clock; frames shown on the next refresh of 120 Hz+ displays; VSync off option
+- [x] Widescreen (first pass): repeats the background's edge tiles outwards at runtime
+- [x] Pixel shape: TV 8:7 or square
+- [x] Scanline and CRT filters, optional plain bezel border
+- [x] Launcher: game version, ROM per version (auto-detected), display and latency options, saved settings
+- [ ] Widescreen refinement per screen, from playtesting
 
 ## 3. Two-player co-op
 - Players swap after every win and every loss; one shared career

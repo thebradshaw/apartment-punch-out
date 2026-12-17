@@ -1,18 +1,22 @@
-// Desktop app: SDL3 window, keyboard and gamepad input, nearest-neighbour
-// scaling. Usage: apartment_punch_out <path-to-your-rom.nes>
+// Desktop app: launcher, then the game. Usage:
+//   apartment_punch_out [optional path to your ROM]
 //
-// Latency notes: input is read immediately before each emulated frame, the
-// frame is presented as soon as it is finished, and the swap interval is set
-// to adaptive vsync where available.
+// Latency design: game logic runs at the NES rate (60.0988 Hz) on its own
+// clock. Input is read immediately before each game frame, run-ahead hides
+// the game's own frame of delay, and each frame is shown on the very next
+// display refresh (120 Hz and higher displays show it sooner). Audio follows
+// the game and never holds it back.
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 
-#include <cstdio>
+#include <algorithm>
 #include <string>
 #include <vector>
 
+#include "app/launcher.h"
+#include "app/settings.h"
+#include "app/video.h"
 #include "core/nes.h"
-#include "core/palette.h"
 
 using namespace apo;
 
@@ -21,8 +25,8 @@ namespace {
 uint8_t read_keyboard() {
   const bool* k = SDL_GetKeyboardState(nullptr);
   uint8_t b = 0;
-  if (k[SDL_SCANCODE_X] || k[SDL_SCANCODE_L]) b |= kA;           // right punch
-  if (k[SDL_SCANCODE_Z] || k[SDL_SCANCODE_K]) b |= kB;           // left punch
+  if (k[SDL_SCANCODE_X] || k[SDL_SCANCODE_L]) b |= kA;  // right punch
+  if (k[SDL_SCANCODE_Z] || k[SDL_SCANCODE_K]) b |= kB;  // left punch
   if (k[SDL_SCANCODE_RSHIFT] || k[SDL_SCANCODE_BACKSPACE]) b |= kSelect;
   if (k[SDL_SCANCODE_RETURN]) b |= kStart;
   if (k[SDL_SCANCODE_UP] || k[SDL_SCANCODE_W]) b |= kUp;
@@ -49,56 +53,184 @@ uint8_t read_gamepad(SDL_Gamepad* pad) {
   return b;
 }
 
+// Plain dark bezel drawn around the picture when the border option is on.
+void draw_border(SDL_Renderer* ren, const SDL_FRect& game, int w, int h) {
+  for (int y = 0; y < h; y += 2) {
+    float t = float(y) / float(h);
+    Uint8 c = Uint8(28 + 18 * (1.0f - std::abs(t - 0.4f)));
+    SDL_SetRenderDrawColor(ren, c, c, Uint8(c + 6), 255);
+    SDL_FRect r{0, float(y), float(w), 2};
+    SDL_RenderFillRect(ren, &r);
+  }
+  // Recessed frame: a few rings, darkest next to the picture.
+  for (int i = 12; i >= 1; --i) {
+    Uint8 c = Uint8(4 + i * 2);
+    SDL_SetRenderDrawColor(ren, c, c, c, 255);
+    SDL_FRect r{game.x - i, game.y - i, game.w + 2 * i, game.h + 2 * i};
+    SDL_RenderFillRect(ren, &r);
+  }
+}
+
+class Game {
+ public:
+  Game(SDL_Window* win, SDL_Renderer* ren, Settings& s) : win_(win), ren_(ren), s_(s) {}
+  ~Game() { stop(); }
+
+  bool start(std::string& err) {
+    if (!nes_.load(s_.rom_for(s_.game), err)) return false;
+    nes_.set_sample_rate(kRate);
+    SDL_AudioSpec spec{SDL_AUDIO_F32, 1, kRate};
+    audio_ = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
+    audio_started_ = false;
+    smoothed_queue_ = target_bytes();
+    SDL_SetRenderVSync(ren_, s_.vsync ? 1 : SDL_RENDERER_VSYNC_DISABLED);
+    next_ = SDL_GetPerformanceCounter();
+    std::string title = std::string("Apartment Punch-Out - ") + version_name(nes_.cart().version);
+    SDL_SetWindowTitle(win_, title.c_str());
+    return true;
+  }
+
+  void stop() {
+    if (audio_) SDL_DestroyAudioStream(audio_);
+    audio_ = nullptr;
+    if (tex_) SDL_DestroyTexture(tex_);
+    tex_ = nullptr;
+  }
+
+  // One pass of the main loop. Returns after presenting (vsync on) or after
+  // a new game frame was shown (vsync off).
+  void update(SDL_Gamepad* pad) {
+    const uint64_t freq = SDL_GetPerformanceFrequency();
+    const uint64_t period = uint64_t(double(freq) / 60.0988);
+    uint64_t now = SDL_GetPerformanceCounter();
+
+    if (!s_.vsync && now < next_) {
+      // Sleep until just before the deadline, then spin for precision.
+      double wait = double(next_ - now) / double(freq);
+      if (wait > 0.0015) SDL_DelayPrecise(uint64_t((wait - 0.001) * 1e9));
+      while (SDL_GetPerformanceCounter() < next_) {}
+      now = SDL_GetPerformanceCounter();
+    }
+
+    if (now >= next_) {
+      next_ += period;
+      if (now > next_ + period * 6) next_ = now + period;  // resync after a stall
+      SDL_PumpEvents();
+      run_one_frame(read_keyboard() | read_gamepad(pad));
+    }
+    present();
+  }
+
+ private:
+  static constexpr int kRate = 48000;
+  double target_bytes() const { return kRate / 60.0 * sizeof(float) * 4; }  // ~67 ms
+
+  void run_one_frame(uint8_t buttons) {
+    nes_.set_buttons(0, buttons);
+    nes_.run_frame();
+    pcm_.clear();
+    nes_.take_audio(pcm_);
+    if (s_.run_ahead > 0) {
+      // Run ahead: keep the real state, show what the game will draw
+      // run_ahead frames from now with the same input, then rewind.
+      nes_.save(snap_);
+      for (int i = 0; i < s_.run_ahead; ++i) nes_.run_frame();
+      nes_.discard_audio();
+      upload_frame();
+      nes_.load(snap_);
+    } else {
+      upload_frame();
+    }
+    queue_audio();
+  }
+
+  void queue_audio() {
+    if (!audio_ || pcm_.empty()) return;
+    SDL_PutAudioStreamData(audio_, pcm_.data(), int(pcm_.size() * sizeof(float)));
+    int queued = SDL_GetAudioStreamQueued(audio_);
+    if (!audio_started_ && queued >= target_bytes()) {
+      SDL_ResumeAudioStreamDevice(audio_);
+      audio_started_ = true;
+    }
+    if (queued > target_bytes() * 3) {
+      SDL_ClearAudioStream(audio_);
+      SDL_PutAudioStreamData(audio_, pcm_.data(), int(pcm_.size() * sizeof(float)));
+      queued = SDL_GetAudioStreamQueued(audio_);
+    }
+    smoothed_queue_ += 0.05 * (double(queued) - smoothed_queue_);
+    double err = std::clamp((smoothed_queue_ - target_bytes()) / target_bytes(), -1.0, 1.0);
+    SDL_SetAudioStreamFrequencyRatio(audio_, float(1.0 + 0.005 * err));
+  }
+
+  void upload_frame() {
+    int w, h;
+    video_.compose(nes_.ppu(), s_, w, h);
+    if (!tex_ || w != tex_w_ || h != tex_h_) {
+      if (tex_) SDL_DestroyTexture(tex_);
+      tex_ = SDL_CreateTexture(ren_, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, w, h);
+      SDL_SetTextureScaleMode(tex_, s_.filter == Filter::None ? SDL_SCALEMODE_NEAREST : SDL_SCALEMODE_LINEAR);
+      tex_w_ = w;
+      tex_h_ = h;
+    }
+    SDL_UpdateTexture(tex_, nullptr, video_.pixels().data(), w * 4);
+  }
+
+  void present() {
+    int ww, wh;
+    SDL_GetRenderOutputSize(ren_, &ww, &wh);
+    SDL_SetRenderLogicalPresentation(ren_, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED);
+    SDL_SetRenderDrawColor(ren_, 0, 0, 0, 255);
+    SDL_RenderClear(ren_);
+    if (tex_) {
+      // Fit the picture, honouring the chosen pixel shape.
+      float pic_w = float(VideoComposer::canvas_width(s_)) * VideoComposer::pixel_aspect(s_);
+      float pic_h = 240.0f;
+      float k = std::min(float(ww) / pic_w, float(wh) / pic_h);
+      if (s_.border && !s_.widescreen) k *= 0.92f;
+      SDL_FRect dst{(ww - pic_w * k) / 2, (wh - pic_h * k) / 2, pic_w * k, pic_h * k};
+      if (s_.border && !s_.widescreen) draw_border(ren_, dst, ww, wh);
+      SDL_RenderTexture(ren_, tex_, nullptr, &dst);
+    }
+    SDL_RenderPresent(ren_);
+  }
+
+  SDL_Window* win_;
+  SDL_Renderer* ren_;
+  Settings& s_;
+  Nes nes_;
+  Nes::Snapshot snap_;
+  VideoComposer video_;
+  SDL_Texture* tex_ = nullptr;
+  int tex_w_ = 0, tex_h_ = 0;
+  SDL_AudioStream* audio_ = nullptr;
+  bool audio_started_ = false;
+  double smoothed_queue_ = 0;
+  std::vector<float> pcm_;
+  uint64_t next_ = 0;
+};
+
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc < 2) {
-    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Apartment Punch-Out",
-                             "Drag your own Punch-Out!! ROM onto the program, or run:\n"
-                             "apartment_punch_out <rom.nes>",
-                             nullptr);
-    return 1;
-  }
-
-  Nes nes;
-  std::string err;
-  if (!nes.load(argv[1], err)) {
-    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Apartment Punch-Out", err.c_str(), nullptr);
-    return 1;
-  }
-
   if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD | SDL_INIT_AUDIO)) {
-    std::fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Apartment Punch-Out", SDL_GetError(), nullptr);
     return 1;
   }
-  std::string title = std::string("Apartment Punch-Out - ") + version_name(nes.cart().version);
-  SDL_Window* win = SDL_CreateWindow(title.c_str(), 256 * 4, 240 * 4, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
-  SDL_Renderer* ren = SDL_CreateRenderer(win, nullptr);
-  if (!SDL_SetRenderVSync(ren, SDL_RENDERER_VSYNC_ADAPTIVE)) SDL_SetRenderVSync(ren, 1);
-  SDL_Texture* tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, 256, 240);
-  SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_NEAREST);
-  SDL_SetRenderLogicalPresentation(ren, 256, 240, SDL_LOGICAL_PRESENTATION_INTEGER_SCALE);
+  Settings settings;
+  settings.load();
 
-  // Audio never paces the game. Frames run on the CPU clock for the lowest
-  // input lag, and the audio stream's playback speed is nudged by up to 0.5%
-  // to keep its queue near a target. If the queue still runs far ahead, it is
-  // trimmed; if it runs dry, the game carries on and audio catches up.
-  constexpr int kRate = 48000;
-  nes.set_sample_rate(kRate);
-  SDL_AudioSpec spec{SDL_AUDIO_F32, 1, kRate};
-  SDL_AudioStream* audio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
-  std::vector<float> pcm;
-  const int bytes_per_frame = int(kRate / 60.0 * sizeof(float));
-  const int target_bytes = bytes_per_frame * 4;   // about 67 ms
-  const int max_bytes = bytes_per_frame * 12;     // trim beyond about 200 ms
-  bool audio_started = false;
-  double smoothed_queue = double(target_bytes);
+  SDL_Window* win = SDL_CreateWindow("Apartment Punch-Out", 1280, 720,
+                                     SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+  SDL_Renderer* ren = SDL_CreateRenderer(win, nullptr);
+  if (settings.fullscreen) SDL_SetWindowFullscreen(win, true);
+
+  Launcher launcher(win, ren, settings);
+  launcher.scan_for_roms();
+  if (argc > 1) launcher.accept_rom(argv[1]);  // dragged onto the program
 
   SDL_Gamepad* pad = nullptr;
-  const uint64_t freq = SDL_GetPerformanceFrequency();
-  const double frame_period = 1.0 / 60.0988;  // NTSC NES frame rate
-  uint64_t next = SDL_GetPerformanceCounter();
-  bool running = true;
+  Game game(win, ren, settings);
+  bool in_game = false, running = true;
 
   while (running) {
     SDL_Event e;
@@ -109,65 +241,43 @@ int main(int argc, char** argv) {
         SDL_CloseGamepad(pad);
         pad = nullptr;
       }
-      if (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_F11)
-        SDL_SetWindowFullscreen(win, !(SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN));
-      if (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_ESCAPE) running = false;
-    }
-
-    // Wait until it is time for the next game frame, then read input as late as possible.
-    uint64_t now = SDL_GetPerformanceCounter();
-    if (now < next) {
-      double wait = double(next - now) / double(freq);
-      if (wait > 0.002) SDL_DelayPrecise(uint64_t((wait - 0.001) * 1e9));
-      while (SDL_GetPerformanceCounter() < next) {}
-    }
-    next += uint64_t(frame_period * double(freq));
-    if (SDL_GetPerformanceCounter() > next + freq / 10) next = SDL_GetPerformanceCounter();
-
-    SDL_PumpEvents();
-    nes.set_buttons(0, read_keyboard() | read_gamepad(pad));
-    nes.run_frame();
-
-    pcm.clear();
-    nes.take_audio(pcm);
-    if (audio && !pcm.empty()) {
-      SDL_PutAudioStreamData(audio, pcm.data(), int(pcm.size() * sizeof(float)));
-      int queued = SDL_GetAudioStreamQueued(audio);
-      if (!audio_started && queued >= target_bytes) {
-        SDL_ResumeAudioStreamDevice(audio);  // start only once a cushion exists
-        audio_started = true;
+      if (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_F11) {
+        settings.fullscreen = !settings.fullscreen;
+        SDL_SetWindowFullscreen(win, settings.fullscreen);
+        settings.save();
       }
-      if (queued > max_bytes) {
-        SDL_ClearAudioStream(audio);
-        SDL_PutAudioStreamData(audio, pcm.data(), int(pcm.size() * sizeof(float)));
-        queued = SDL_GetAudioStreamQueued(audio);
+      if (in_game) {
+        bool back = (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_ESCAPE) ||
+                    (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && e.gbutton.button == SDL_GAMEPAD_BUTTON_GUIDE);
+        if (back) {
+          game.stop();
+          in_game = false;
+          SDL_SetRenderVSync(ren, 1);
+          SDL_SetWindowTitle(win, "Apartment Punch-Out");
+        }
+      } else {
+        Launcher::Result r = launcher.handle(e);
+        if (r == Launcher::Result::Quit) running = false;
+        if (r == Launcher::Result::Start) {
+          std::string err;
+          if (game.start(err)) in_game = true;
+          else SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Apartment Punch-Out", err.c_str(), win);
+        }
       }
-      smoothed_queue += 0.05 * (double(queued) - smoothed_queue);
-      double err = (smoothed_queue - target_bytes) / double(target_bytes);
-      if (err > 1.0) err = 1.0;
-      if (err < -1.0) err = -1.0;
-      SDL_SetAudioStreamFrequencyRatio(audio, float(1.0 + 0.005 * err));
     }
-
-    void* pixels;
-    int pitch;
-    if (SDL_LockTexture(tex, nullptr, &pixels, &pitch)) {
-      const uint8_t* idx = nes.ppu().frame();
-      for (int y = 0; y < 240; ++y) {
-        uint32_t* row = reinterpret_cast<uint32_t*>(static_cast<uint8_t*>(pixels) + y * pitch);
-        for (int x = 0; x < 256; ++x) row[x] = kNesPalette[idx[y * 256 + x] & 63];
-      }
-      SDL_UnlockTexture(tex);
+    if (!running) break;
+    if (in_game) {
+      game.update(pad);
+    } else {
+      SDL_Event none{};
+      launcher.handle(none);  // pick up a file chosen in the dialog
+      launcher.draw();
+      SDL_Delay(8);
     }
-    SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
-    SDL_RenderClear(ren);
-    SDL_RenderTexture(ren, tex, nullptr, nullptr);
-    SDL_RenderPresent(ren);
   }
 
-  if (audio) SDL_DestroyAudioStream(audio);
+  game.stop();
   if (pad) SDL_CloseGamepad(pad);
-  SDL_DestroyTexture(tex);
   SDL_DestroyRenderer(ren);
   SDL_DestroyWindow(win);
   SDL_Quit();

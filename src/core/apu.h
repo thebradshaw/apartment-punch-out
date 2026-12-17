@@ -20,6 +20,7 @@ class Apu {
   // Moves the samples produced so far into out (appends) and clears them.
   void take_samples(std::vector<float>& out);
   // Extra CPU cycles stolen by sample fetches since the last call.
+  void discard_samples() { samples_.clear(); }
   int take_stall() { int s = stall_; stall_ = 0; return s; }
 
  private:
