@@ -7,6 +7,7 @@ bool Nes::load(const std::string& rom_path, std::string& err) {
   mapper_ = std::make_unique<LatchMapper>(cart_);
   ppu_ = std::make_unique<Ppu>(*mapper_);
   cpu_ = std::make_unique<Cpu6502>(*this);
+  apu_ = std::make_unique<Apu>([this](uint16_t a) { return mapper_->cpu_read(a); });
   reset();
   return true;
 }
@@ -23,7 +24,8 @@ uint8_t Nes::read(uint16_t addr) {
     pad_shift_[port] = uint8_t(0x80 | (pad_shift_[port] >> 1));
     return 0x40 | bit;
   }
-  if (addr < 0x4020) return 0;  // APU: audio comes in a later step
+  if (addr == 0x4015) return apu_->read_status();
+  if (addr < 0x4020) return 0;
   return mapper_->cpu_read(addr);
 }
 
@@ -41,21 +43,25 @@ void Nes::write(uint16_t addr, uint8_t v) {
     if (strobe_) { pad_shift_[0] = pad_state_[0]; pad_shift_[1] = pad_state_[1]; }
     return;
   }
-  if (addr < 0x4020) return;
+  if (addr < 0x4020) { apu_->write(addr, v); return; }
   mapper_->cpu_write(addr, v);
 }
 
-void Nes::clock_ppu(int cpu_cycles) {
-  for (int i = 0; i < cpu_cycles * 3; ++i)
-    if (ppu_->tick()) cpu_->nmi();
+void Nes::clock(int cpu_cycles) {
+  for (int c = 0; c < cpu_cycles; ++c) {
+    apu_->clock();
+    for (int i = 0; i < 3; ++i)
+      if (ppu_->tick()) cpu_->nmi();
+  }
 }
 
 void Nes::run_frame() {
   while (!ppu_->frame_ready()) {
-    if (cpu_->jammed) { clock_ppu(1); continue; }
+    if (cpu_->jammed) { clock(1); continue; }
     int c = cpu_->step();
     if (dma_stall_) { c += dma_stall_; cpu_->cycles += dma_stall_; dma_stall_ = 0; }
-    clock_ppu(c);
+    clock(c);
+    if (int s = apu_->take_stall()) { cpu_->cycles += s; clock(s); }
   }
 }
 

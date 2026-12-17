@@ -12,6 +12,7 @@ add_library(apo_core STATIC
   src/core/mapper.cpp
   src/core/cpu6502.cpp
   src/core/ppu.cpp
+  src/core/apu.cpp
   src/core/nes.cpp
 )
 target_include_directories(apo_core PUBLIC src)

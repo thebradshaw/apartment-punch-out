@@ -9,6 +9,7 @@
 
 #include <cstdio>
 #include <string>
+#include <vector>
 
 #include "core/nes.h"
 #include "core/palette.h"
@@ -66,7 +67,7 @@ int main(int argc, char** argv) {
     return 1;
   }
 
-  if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
+  if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD | SDL_INIT_AUDIO)) {
     std::fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
     return 1;
   }
@@ -77,6 +78,16 @@ int main(int argc, char** argv) {
   SDL_Texture* tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, 256, 240);
   SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_NEAREST);
   SDL_SetRenderLogicalPresentation(ren, 256, 240, SDL_LOGICAL_PRESENTATION_INTEGER_SCALE);
+
+  // Audio: mono float at 48 kHz. The queue is kept to about two frames so
+  // sound stays in step with the picture.
+  constexpr int kRate = 48000;
+  nes.set_sample_rate(kRate);
+  SDL_AudioSpec spec{SDL_AUDIO_F32, 1, kRate};
+  SDL_AudioStream* audio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
+  if (audio) SDL_ResumeAudioStreamDevice(audio);
+  std::vector<float> pcm;
+  const int max_queued_bytes = int(kRate / 60.0 * 4 * sizeof(float));
 
   SDL_Gamepad* pad = nullptr;
   const uint64_t freq = SDL_GetPerformanceFrequency();
@@ -112,6 +123,14 @@ int main(int argc, char** argv) {
     nes.set_buttons(0, read_keyboard() | read_gamepad(pad));
     nes.run_frame();
 
+    pcm.clear();
+    nes.take_audio(pcm);
+    if (audio && !pcm.empty()) {
+      // Drop audio rather than let it drift behind the picture.
+      if (SDL_GetAudioStreamQueued(audio) > max_queued_bytes) SDL_ClearAudioStream(audio);
+      SDL_PutAudioStreamData(audio, pcm.data(), int(pcm.size() * sizeof(float)));
+    }
+
     void* pixels;
     int pitch;
     if (SDL_LockTexture(tex, nullptr, &pixels, &pitch)) {
@@ -128,6 +147,7 @@ int main(int argc, char** argv) {
     SDL_RenderPresent(ren);
   }
 
+  if (audio) SDL_DestroyAudioStream(audio);
   if (pad) SDL_CloseGamepad(pad);
   SDL_DestroyTexture(tex);
   SDL_DestroyRenderer(ren);

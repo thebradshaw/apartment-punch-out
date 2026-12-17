@@ -9,7 +9,7 @@ Agreed 2026-12-17.
 - [x] Picture chip (PPU) that keeps pattern fetches in hardware order
 - [x] Headless runner; all three versions boot to a fight
 - [x] SDL3 window with keyboard and gamepad
-- [ ] Audio (APU)
+- [x] Audio (APU) through SDL3, queue kept to about two frames
 - [ ] Static recompiler: translate the game code to C at build time from the
       player's ROM (generated code is never committed), with the interpreter as
       fallback and as the test oracle

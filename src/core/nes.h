@@ -3,6 +3,7 @@
 #include <memory>
 #include <string>
 
+#include "core/apu.h"
 #include "core/cart.h"
 #include "core/cpu6502.h"
 #include "core/mapper.h"
@@ -35,13 +36,18 @@ class Nes : public Bus {
 
   const uint8_t* ram() const { return ram_; }
 
+  // Audio produced since the last call, mono float at the chosen rate.
+  void set_sample_rate(double rate) { apu_->set_sample_rate(rate); }
+  void take_audio(std::vector<float>& out) { apu_->take_samples(out); }
+
  private:
-  void clock_ppu(int cpu_cycles);
+  void clock(int cpu_cycles);
 
   Cartridge cart_;
   std::unique_ptr<LatchMapper> mapper_;
   std::unique_ptr<Ppu> ppu_;
   std::unique_ptr<Cpu6502> cpu_;
+  std::unique_ptr<Apu> apu_;
   uint8_t ram_[0x800] = {};
   uint8_t pad_state_[2] = {};
   uint8_t pad_shift_[2] = {};
