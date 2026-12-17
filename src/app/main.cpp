@@ -79,15 +79,20 @@ int main(int argc, char** argv) {
   SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_NEAREST);
   SDL_SetRenderLogicalPresentation(ren, 256, 240, SDL_LOGICAL_PRESENTATION_INTEGER_SCALE);
 
-  // Audio: mono float at 48 kHz. The queue is kept to about two frames so
-  // sound stays in step with the picture.
+  // Audio never paces the game. Frames run on the CPU clock for the lowest
+  // input lag, and the audio stream's playback speed is nudged by up to 0.5%
+  // to keep its queue near a target. If the queue still runs far ahead, it is
+  // trimmed; if it runs dry, the game carries on and audio catches up.
   constexpr int kRate = 48000;
   nes.set_sample_rate(kRate);
   SDL_AudioSpec spec{SDL_AUDIO_F32, 1, kRate};
   SDL_AudioStream* audio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
-  if (audio) SDL_ResumeAudioStreamDevice(audio);
   std::vector<float> pcm;
-  const int max_queued_bytes = int(kRate / 60.0 * 4 * sizeof(float));
+  const int bytes_per_frame = int(kRate / 60.0 * sizeof(float));
+  const int target_bytes = bytes_per_frame * 4;   // about 67 ms
+  const int max_bytes = bytes_per_frame * 12;     // trim beyond about 200 ms
+  bool audio_started = false;
+  double smoothed_queue = double(target_bytes);
 
   SDL_Gamepad* pad = nullptr;
   const uint64_t freq = SDL_GetPerformanceFrequency();
@@ -126,9 +131,22 @@ int main(int argc, char** argv) {
     pcm.clear();
     nes.take_audio(pcm);
     if (audio && !pcm.empty()) {
-      // Drop audio rather than let it drift behind the picture.
-      if (SDL_GetAudioStreamQueued(audio) > max_queued_bytes) SDL_ClearAudioStream(audio);
       SDL_PutAudioStreamData(audio, pcm.data(), int(pcm.size() * sizeof(float)));
+      int queued = SDL_GetAudioStreamQueued(audio);
+      if (!audio_started && queued >= target_bytes) {
+        SDL_ResumeAudioStreamDevice(audio);  // start only once a cushion exists
+        audio_started = true;
+      }
+      if (queued > max_bytes) {
+        SDL_ClearAudioStream(audio);
+        SDL_PutAudioStreamData(audio, pcm.data(), int(pcm.size() * sizeof(float)));
+        queued = SDL_GetAudioStreamQueued(audio);
+      }
+      smoothed_queue += 0.05 * (double(queued) - smoothed_queue);
+      double err = (smoothed_queue - target_bytes) / double(target_bytes);
+      if (err > 1.0) err = 1.0;
+      if (err < -1.0) err = -1.0;
+      SDL_SetAudioStreamFrequencyRatio(audio, float(1.0 + 0.005 * err));
     }
 
     void* pixels;
