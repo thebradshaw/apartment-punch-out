@@ -103,6 +103,8 @@ void Ppu::inc_y() {
 
 void Ppu::render_line(int line) {
   uint8_t bg[256 + 16];
+  line_fx_[line] = fine_x_;
+  line_fy_[line] = uint8_t((v_ >> 12) & 7);
   // Background: 33 tiles fetched left to right, as hardware does.
   const bool show_bg = mask_ & 0x08;
   for (int tile = 0; tile < 33; ++tile) {
@@ -117,6 +119,14 @@ void Ppu::render_line(int line) {
       bg[tile * 8 + b] = px ? uint8_t((palsel << 2) | px) : 0;
     }
     inc_x();
+  }
+  // Hardware fetches a 34th tile at the end of the line. Its pattern read can
+  // flip the MMC2/MMC4 latch, so it must happen even though it is not drawn.
+  {
+    uint8_t id = vram_read(0x2000 | (v_ & 0x0FFF));
+    uint16_t base = uint16_t(((ctrl_ & 0x10) << 8) | (id << 4) | ((v_ >> 12) & 7));
+    vram_read(base);
+    vram_read(base + 8);
   }
 
   uint8_t* out = frame_ + line * kWidth;
@@ -145,7 +155,8 @@ void Ppu::render_line(int line) {
 }
 
 void Ppu::eval_sprites(int line) {
-  // Picks sprites for the next line and fetches their patterns (dots 257-320).
+  // Picks the sprites that cover `line` (they appear one line lower on screen)
+  // and fetches their patterns, as dots 257-320 do.
   const int h = (ctrl_ & 0x20) ? 16 : 8;
   line_spr_count_ = 0;
   int found = 0;
@@ -191,7 +202,9 @@ bool Ppu::tick() {
       }
       if (dot_ == 257) {
         v_ = (v_ & ~0x041F) | (t_ & 0x041F);
-        eval_sprites(line_ == 261 ? 0 : line_ + 1);
+        // Sprites found on this line are drawn on the next one (OAM Y + 1).
+        // The pre-render line finds none but still performs the fetches.
+        eval_sprites(line_ == 261 ? -64 : line_);
       }
       if (line_ == 261 && dot_ >= 280 && dot_ <= 304) v_ = (v_ & ~0x7BE0) | (t_ & 0x7BE0);
     } else if (line_ < 240 && dot_ == 256) {
@@ -201,6 +214,8 @@ bool Ppu::tick() {
       uint8_t* bg_out = bg_frame_ + line_ * kWidth;
       for (int x = 0; x < 256; ++x) bg_out[x] = c;
       left_clip_[line_] = false;
+      line_fx_[line_] = 0;
+      line_fy_[line_] = uint8_t(line_ & 7);
     }
   }
 

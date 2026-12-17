@@ -1,7 +1,9 @@
 #pragma once
 #include <SDL3/SDL.h>
 
+#include <map>
 #include <string>
+#include <vector>
 
 #include "app/settings.h"
 
@@ -28,6 +30,8 @@ class Launcher {
 
  private:
   void change(int item, int dir);
+  void draw_controller_check();
+  void record_pad_event(SDL_JoystickID id, Uint64 timestamp_ns);
   void activate(int item);
   void open_file_dialog();
   static void SDLCALL on_file_chosen(void* user, const char* const* files, int filter);
@@ -36,6 +40,10 @@ class Launcher {
   SDL_Renderer* ren_;
   Settings& s_;
   int cursor_ = 0;
+  bool in_pad_check_ = false;
+  std::vector<SDL_Gamepad*> check_pads_;
+  // Recent event times per controller, to estimate how often it reports.
+  std::map<SDL_JoystickID, std::vector<Uint64>> pad_times_;
   std::string status_;
   std::string pending_path_;
   SDL_Mutex* pending_lock_ = SDL_CreateMutex();

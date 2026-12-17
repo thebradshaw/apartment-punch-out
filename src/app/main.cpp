@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "app/icon_data.h"
 #include "app/launcher.h"
 #include "app/settings.h"
 #include "app/video.h"
@@ -36,12 +37,19 @@ uint8_t read_keyboard() {
   return b;
 }
 
-uint8_t read_gamepad(SDL_Gamepad* pad) {
+uint8_t read_gamepad(SDL_Gamepad* pad, bool punch_xa) {
   if (!pad) return 0;
   uint8_t b = 0;
   auto btn = [&](SDL_GamepadButton x) { return SDL_GetGamepadButton(pad, x); };
-  if (btn(SDL_GAMEPAD_BUTTON_EAST) || btn(SDL_GAMEPAD_BUTTON_NORTH)) b |= kA;
-  if (btn(SDL_GAMEPAD_BUTTON_SOUTH) || btn(SDL_GAMEPAD_BUTTON_WEST)) b |= kB;
+  // NES B is the left punch, NES A the right punch.
+  if (punch_xa) {
+    // X (left face button) = left punch, A (bottom) = right punch.
+    if (btn(SDL_GAMEPAD_BUTTON_WEST)) b |= kB;
+    if (btn(SDL_GAMEPAD_BUTTON_SOUTH)) b |= kA;
+  } else {
+    if (btn(SDL_GAMEPAD_BUTTON_EAST) || btn(SDL_GAMEPAD_BUTTON_NORTH)) b |= kA;
+    if (btn(SDL_GAMEPAD_BUTTON_SOUTH) || btn(SDL_GAMEPAD_BUTTON_WEST)) b |= kB;
+  }
   if (btn(SDL_GAMEPAD_BUTTON_BACK)) b |= kSelect;
   if (btn(SDL_GAMEPAD_BUTTON_START)) b |= kStart;
   int16_t ax = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX);
@@ -116,7 +124,7 @@ class Game {
       next_ += period;
       if (now > next_ + period * 6) next_ = now + period;  // resync after a stall
       SDL_PumpEvents();
-      run_one_frame(read_keyboard() | read_gamepad(pad));
+      run_one_frame(read_keyboard() | read_gamepad(pad, s_.punch_xa));
     }
     present();
   }
@@ -212,16 +220,30 @@ class Game {
 }  // namespace
 
 int main(int argc, char** argv) {
+  Settings settings;
+  settings.load();
+  if (settings.fast_input) {
+    // Read pads directly (HIDAPI / Windows raw input) instead of through
+    // slower polling layers, and handle their events on a dedicated thread
+    // so a busy frame never delays them.
+    SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI, "1");
+    SDL_SetHint(SDL_HINT_JOYSTICK_RAWINPUT, "1");
+    SDL_SetHint(SDL_HINT_JOYSTICK_THREAD, "1");
+  }
+  SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
   if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD | SDL_INIT_AUDIO)) {
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Apartment Punch-Out", SDL_GetError(), nullptr);
     return 1;
   }
-  Settings settings;
-  settings.load();
 
   SDL_Window* win = SDL_CreateWindow("Apartment Punch-Out", 1280, 720,
                                      SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
   SDL_Renderer* ren = SDL_CreateRenderer(win, nullptr);
+  if (SDL_Surface* icon = SDL_CreateSurfaceFrom(kIconSize, kIconSize, SDL_PIXELFORMAT_RGBA32,
+                                                const_cast<uint8_t*>(kIconRgba), kIconSize * 4)) {
+    SDL_SetWindowIcon(win, icon);
+    SDL_DestroySurface(icon);
+  }
   if (settings.fullscreen) SDL_SetWindowFullscreen(win, true);
 
   Launcher launcher(win, ren, settings);

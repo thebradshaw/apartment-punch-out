@@ -19,25 +19,13 @@ void VideoComposer::compose(const Ppu& ppu, const Settings& s, int& out_w, int& 
   const int margin = (cw - 256) / 2;
   canvas_.resize(size_t(cw) * 240);
   const uint8_t* frame = ppu.frame();
-  const uint8_t* bg = ppu.background();
 
   for (int y = 0; y < 240; ++y) {
     uint8_t* row = canvas_.data() + size_t(y) * cw;
     const uint8_t* src = frame + y * 256;
-    const uint8_t* bsrc = bg + y * 256;
     for (int x = 0; x < 256; ++x) row[margin + x] = src[x];
-    if (margin) {
-      // Widescreen: repeat the background's edge tile outwards. The arena's
-      // crowd, ropes and walls are built from repeating tiles, so this
-      // continues them naturally. Sprites are left out of the extension.
-      const int left = ppu.left_clipped(y) ? 8 : 0;
-      for (int x = 0; x < margin; ++x) {
-        int d = margin - x;  // distance from the original left edge
-        row[x] = bsrc[left + ((8 - (d % 8)) % 8)];
-        row[margin + 256 + x] = bsrc[248 + (x % 8)];
-      }
-    }
   }
+  if (margin) extender_.extend(ppu, canvas_.data(), cw);
 
   const int k = scale(s);
   out_w = cw * k;

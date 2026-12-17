@@ -39,8 +39,11 @@ if(APO_BUILD_APP)
     FetchContent_MakeAvailable(SDL3)
   endif()
   add_executable(apartment_punch_out WIN32
-    src/app/main.cpp src/app/settings.cpp src/app/video.cpp src/app/launcher.cpp)
+    src/app/main.cpp src/app/settings.cpp src/app/video.cpp src/app/widescreen.cpp src/app/launcher.cpp)
   target_include_directories(apartment_punch_out PRIVATE src)
+  if(WIN32)
+    target_sources(apartment_punch_out PRIVATE assets/app.rc)  # exe icon
+  endif()
   target_link_libraries(apartment_punch_out PRIVATE apo_core SDL3::SDL3)
 endif()
 

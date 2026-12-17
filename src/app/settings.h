@@ -20,6 +20,12 @@ struct Settings {
   int run_ahead = 1;     // frames, 0-2
   bool vsync = true;
   bool fullscreen = false;
+  // Xbox-style pads: false = A left punch, B right punch (NES layout);
+  // true = X left punch, A right punch.
+  bool punch_xa = false;
+  // Read controllers through raw input / HIDAPI on their own thread.
+  // Applied when the program starts.
+  bool fast_input = true;
 
   std::string& rom_for(GameVersion v);
   const std::string& rom_for(GameVersion v) const;

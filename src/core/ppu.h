@@ -29,6 +29,9 @@ class Ppu {
   const uint8_t* background() const { return bg_frame_; }
   // True when the leftmost 8 background pixels were hidden on this line.
   bool left_clipped(int line) const { return left_clip_[line]; }
+  // Scroll fine offsets at the start of each line, to find the tile grid.
+  uint8_t line_fine_x(int line) const { return line_fx_[line]; }
+  uint8_t line_fine_y(int line) const { return line_fy_[line]; }
   uint64_t frame_count() const { return frame_count_; }
 
  private:
@@ -66,6 +69,8 @@ class Ppu {
   uint8_t frame_[kWidth * kHeight] = {};
   uint8_t bg_frame_[kWidth * kHeight] = {};
   bool left_clip_[kHeight] = {};
+  uint8_t line_fx_[kHeight] = {};
+  uint8_t line_fy_[kHeight] = {};
 };
 
 }  // namespace apo

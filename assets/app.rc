@@ -1,0 +1,2 @@
+// Windows resources: program icon shown in Explorer and the taskbar.
+IDI_ICON1 ICON "icon.ico"

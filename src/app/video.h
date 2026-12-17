@@ -3,6 +3,7 @@
 #include <vector>
 
 #include "app/settings.h"
+#include "app/widescreen.h"
 #include "core/ppu.h"
 
 namespace apo {
@@ -24,6 +25,7 @@ class VideoComposer {
   const std::vector<uint32_t>& pixels() const { return rgb_; }
 
  private:
+  WideExtender extender_;
   std::vector<uint8_t> canvas_;  // NES colour indices, canvas_w x 240
   std::vector<uint32_t> rgb_;
 };

@@ -18,10 +18,14 @@ Agreed 2026-12-17.
 
 ## 2. Modern presentation and launcher (in progress)
 - [x] Game logic at 60 Hz on its own clock; frames shown on the next refresh of 120 Hz+ displays; VSync off option
-- [x] Widescreen (first pass): repeats the background's edge tiles outwards at runtime
+- [x] Widescreen v2: continues each screen's own tile patterns (row period, diagonal repeat, borrowing from matching rows)
 - [x] Pixel shape: TV 8:7 or square
 - [x] Scanline and CRT filters, optional plain bezel border
 - [x] Launcher: game version, ROM per version (auto-detected), display and latency options, saved settings
+- [x] Punch button layout option (X = left, A = right on Xbox pads)
+- [x] Controller check in the launcher (measured report rate, direct-read input path)
+- [x] Program icon (original glove and beer)
+- [ ] Referee walks in from the widescreen edge (needs the referee's code mapped by the recompiler)
 - [ ] Widescreen refinement per screen, from playtesting
 
 ## 3. Two-player co-op

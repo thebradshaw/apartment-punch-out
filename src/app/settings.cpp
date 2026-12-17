@@ -45,6 +45,8 @@ void Settings::load() {
     else if (k == "run_ahead") run_ahead = n < 0 ? 0 : n > 2 ? 2 : n;
     else if (k == "vsync") vsync = n;
     else if (k == "fullscreen") fullscreen = n;
+    else if (k == "punch_xa") punch_xa = n;
+    else if (k == "fast_input") fast_input = n;
   }
   if (game == GameVersion::Unknown) game = GameVersion::MikeTysonRev1;
 }
@@ -54,7 +56,8 @@ void Settings::save() const {
   f << "rom_usa=" << rom_usa << "\nrom_tyson=" << rom_tyson << "\nrom_gold=" << rom_gold
     << "\ngame=" << int(game) << "\nwidescreen=" << widescreen << "\naspect=" << int(aspect)
     << "\nfilter=" << int(filter) << "\nborder=" << border << "\nrun_ahead=" << run_ahead
-    << "\nvsync=" << vsync << "\nfullscreen=" << fullscreen << "\n";
+    << "\nvsync=" << vsync << "\nfullscreen=" << fullscreen << "\npunch_xa=" << punch_xa
+    << "\nfast_input=" << fast_input << "\n";
 }
 
 }  // namespace apo
