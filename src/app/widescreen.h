@@ -14,12 +14,19 @@ namespace apo {
 //     a nearby row, using the screen's diagonal or vertical repeat (for
 //     example rows that shift one tile each line).
 //  3. Rows with no pattern at all repeat their outermost tile.
-// Sprites are never copied into the extension.
+// For each position in a repeat, the most common tile is used, so something
+// unique in the middle (a portrait, a referee) is never copied outwards.
+// In patterned bands (the crowd and ropes), odd tiles at the very edges of
+// the original picture (ring posts, side stands) are replaced by the band.
+// Sprites are never copied, and stay drawn on top.
 class WideExtender {
  public:
   // Writes the extension into canvas (canvas_w x 240), leaving the middle
   // 256 columns alone.
   void extend(const Ppu& ppu, uint8_t* canvas, int canvas_w);
+
+  // Lets screens with fixed content opt out of edge replacement later.
+  bool replace_edges = true;
 
  private:
   static constexpr int kCols = 33;
@@ -29,9 +36,18 @@ class WideExtender {
     uint64_t id[kCols] = {};
     bool valid[kCols] = {};
     int period = 0;  // 0 = none
+    bool clean = false;  // the period fits almost every tile in the row
+    // Most common tile for each position within the period, and a column
+    // that shows it nearest each edge.
+    // Worked out separately for each side, and on a tie the tile nearest
+    // that edge wins, so the extension continues what is at the edge.
+    uint64_t mode_id_l[16] = {}, mode_id_r[16] = {};
+    int mode_left[16] = {}, mode_right[16] = {};
+    bool replace[kCols] = {};
   };
+  void compute_modes(Row& r);
 
-  bool consistent(const Row& r, int c) const;
+  bool consistent(const Row& r, int c, bool left_side) const;
   // Finds an on-screen tile (row index, column) to stand in for (ri, c).
   void resolve(int ri, int c, int& out_r, int& out_c) const;
   void find_lattice();

@@ -19,6 +19,8 @@ class VideoComposer {
   static float pixel_aspect(const Settings& s) { return s.aspect == PixelAspect::Tv ? 8.0f / 7.0f : 1.0f; }
   // How many output pixels each NES pixel becomes (filters need room for detail).
   static int scale(const Settings& s) { return s.filter == Filter::None ? 1 : 3; }
+  // Visible lines: 224 with overscan cropped, else 240.
+  static int lines(const Settings& s) { return s.crop_overscan ? 224 : 240; }
 
   // Builds the image into rgb (XRGB8888), returns its size.
   void compose(const Ppu& ppu, const Settings& s, int& out_w, int& out_h);

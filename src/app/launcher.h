@@ -41,6 +41,15 @@ class Launcher {
   Settings& s_;
   int cursor_ = 0;
   bool in_pad_check_ = false;
+  // Menu layout from the last draw, for the mouse (render pixels / scale).
+  float menu_scale_ = 2.0f, item_y_[32] = {}, item_x0_ = 0, item_x1_ = 0;
+  // Left stick navigation: direction held and when it last repeated.
+  int stick_dir_ = -1;
+  Uint64 stick_next_ms_ = 0;
+  // Most recent controller seen, for the report-rate line on the main menu.
+  SDL_JoystickID last_pad_ = 0;
+  std::string pad_rate_text(SDL_JoystickID id) const;
+  int item_at(float wx, float wy) const;
   std::vector<SDL_Gamepad*> check_pads_;
   // Recent event times per controller, to estimate how often it reports.
   std::map<SDL_JoystickID, std::vector<Uint64>> pad_times_;

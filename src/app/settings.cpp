@@ -46,6 +46,7 @@ void Settings::load() {
     else if (k == "vsync") vsync = n;
     else if (k == "fullscreen") fullscreen = n;
     else if (k == "punch_xa") punch_xa = n;
+    else if (k == "crop_overscan") crop_overscan = n;
     else if (k == "fast_input") fast_input = n;
   }
   if (game == GameVersion::Unknown) game = GameVersion::MikeTysonRev1;
@@ -57,7 +58,7 @@ void Settings::save() const {
     << "\ngame=" << int(game) << "\nwidescreen=" << widescreen << "\naspect=" << int(aspect)
     << "\nfilter=" << int(filter) << "\nborder=" << border << "\nrun_ahead=" << run_ahead
     << "\nvsync=" << vsync << "\nfullscreen=" << fullscreen << "\npunch_xa=" << punch_xa
-    << "\nfast_input=" << fast_input << "\n";
+    << "\nfast_input=" << fast_input << "\ncrop_overscan=" << crop_overscan << "\n";
 }
 
 }  // namespace apo

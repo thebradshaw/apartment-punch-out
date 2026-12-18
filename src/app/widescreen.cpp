@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <unordered_map>
+#include <vector>
 
 namespace apo {
 
@@ -10,13 +11,51 @@ namespace {
 uint64_t fnv(uint64_t h, uint8_t b) { return (h ^ b) * 1099511628211ull; }
 }
 
-bool WideExtender::consistent(const Row& r, int c) const {
+bool WideExtender::consistent(const Row& r, int c, bool left_side) const {
   if (!r.valid[c]) return false;
+  if (!r.period) return true;
+  return r.id[c] == (left_side ? r.mode_id_l : r.mode_id_r)[c % r.period];
+}
+
+void WideExtender::compute_modes(Row& r) {
   const int p = r.period;
-  if (!p) return true;
-  if (c + p < kCols && r.valid[c + p] && r.id[c + p] == r.id[c]) return true;
-  if (c - p >= 0 && r.valid[c - p] && r.id[c - p] == r.id[c]) return true;
-  return false;
+  if (!p) return;
+  for (int ph = 0; ph < p; ++ph) {
+    for (int side = 0; side < 2; ++side) {
+      // Walk from this side's edge inwards; a later tile only wins with a
+      // strictly higher count.
+      std::unordered_map<uint64_t, int> counts;
+      uint64_t best = 0;
+      int best_n = 0, best_col = -1;
+      std::vector<int> cols;
+      for (int c = ph; c < kCols; c += p) cols.push_back(c);
+      if (side == 1) std::reverse(cols.begin(), cols.end());
+      for (int c : cols) {
+        if (!r.valid[c]) continue;
+        int n = ++counts[r.id[c]];
+        if (n > best_n) {
+          best_n = n;
+          if (best != r.id[c] || best_col < 0) { best = r.id[c]; }
+        }
+      }
+      // Column nearest this edge that shows the chosen tile.
+      for (int c : cols)
+        if (r.valid[c] && r.id[c] == best) { best_col = c; break; }
+      // Every tile in this position is different (an irregular crowd):
+      // take the one nearest the middle rather than the screen edge, which
+      // is where posts and stands sit.
+      if (best_n == 1) {
+        int bestd = 1 << 30;
+        for (int c : cols) {
+          if (!r.valid[c]) continue;
+          int d = std::abs(c * 2 + 1 - kCols);
+          if (d < bestd) { bestd = d; best_col = c; best = r.id[c]; }
+        }
+      }
+      if (side == 0) { r.mode_id_l[ph] = best; r.mode_left[ph] = best_col; }
+      else { r.mode_id_r[ph] = best; r.mode_right[ph] = best_col; }
+    }
+  }
 }
 
 void WideExtender::resolve(int ri, int c, int& out_r, int& out_c) const {
@@ -25,17 +64,17 @@ void WideExtender::resolve(int ri, int c, int& out_r, int& out_c) const {
   if (c >= 0 && c < kCols && r.valid[c]) { out_c = c; return; }
   const int dir = c < 0 ? 1 : -1;  // step towards the middle
 
-  if (r.period) {
-    int first_valid = -1;
-    for (int k = 1; k < 64; ++k) {
-      int cc = c + dir * k * r.period;
-      if (cc < 0 || cc >= kCols) { if ((dir > 0 && cc >= kCols) || (dir < 0 && cc < 0)) break; continue; }
-      if (!r.valid[cc]) continue;
-      if (first_valid < 0) first_valid = cc;
-      if (consistent(r, cc)) { out_c = cc; return; }
-    }
-    if (first_valid >= 0) { out_c = first_valid; return; }
-  }
+  auto own_period = [&]() {
+    if (!r.period) return false;
+    const int ph = ((c % r.period) + r.period) % r.period;
+    int cc = dir > 0 ? r.mode_left[ph] : r.mode_right[ph];
+    if (cc < 0) return false;
+    out_c = cc;
+    return true;
+  };
+  // A row whose own repeat is interrupted (a portrait, a box) follows the
+  // screen's diagonal or vertical repeat from a clean row instead.
+  if ((r.clean || !lat_v_) && own_period()) return;
 
   if (lat_v_) {
     // Borrow from the nearest row (same height) that has its own period,
@@ -45,23 +84,17 @@ void WideExtender::resolve(int ri, int c, int& out_r, int& out_c) const {
         int rr = ri + sgn * k * lat_v_;
         if (rr < 0 || rr >= int(rows_.size())) continue;
         const Row& o = rows_[rr];
-        if (!o.period || o.h != r.h) continue;
+        if (!o.period || !o.clean || o.h != r.h) continue;
         int cc = c + sgn * k * lat_s_;
-        // Resolve within that row (one level only).
-        const int d2 = cc < 0 ? 1 : -1;
-        int first_valid = -1;
         if (cc >= 0 && cc < kCols && o.valid[cc]) { out_r = rr; out_c = cc; return; }
-        for (int j = 1; j < 64; ++j) {
-          int c2 = cc + d2 * j * o.period;
-          if ((d2 > 0 && c2 >= kCols) || (d2 < 0 && c2 < 0)) break;
-          if (c2 < 0 || c2 >= kCols || !o.valid[c2]) continue;
-          if (first_valid < 0) first_valid = c2;
-          if (consistent(o, c2)) { out_r = rr; out_c = c2; return; }
-        }
-        if (first_valid >= 0) { out_r = rr; out_c = first_valid; return; }
+        const int ph = ((cc % o.period) + o.period) % o.period;
+        int c2 = cc < 0 ? o.mode_left[ph] : o.mode_right[ph];
+        if (c2 >= 0) { out_r = rr; out_c = c2; return; }
       }
     }
   }
+
+  if (own_period()) return;
 
   // Borrow from the nearest patterned row whose edge tile matches ours,
   // e.g. grid rows above and below a logo.
@@ -76,14 +109,9 @@ void WideExtender::resolve(int ri, int c, int& out_r, int& out_c) const {
           if (rr < 0 || rr >= int(rows_.size())) continue;
           const Row& o = rows_[rr];
           if (!o.period || o.h != r.h || !o.valid[edge] || o.id[edge] != r.id[edge]) continue;
-          int cc = c;
-          const int d2 = cc < 0 ? 1 : -1;
-          for (int j = 1; j < 64; ++j) {
-            int c2 = cc + d2 * j * o.period;
-            if ((d2 > 0 && c2 >= kCols) || (d2 < 0 && c2 < 0)) break;
-            if (c2 < 0 || c2 >= kCols) continue;
-            if (consistent(o, c2)) { out_r = rr; out_c = c2; return; }
-          }
+          const int ph = ((c % o.period) + o.period) % o.period;
+          int c2 = dir > 0 ? o.mode_left[ph] : o.mode_right[ph];
+          if (c2 >= 0) { out_r = rr; out_c = c2; return; }
         }
       }
     }
@@ -161,7 +189,8 @@ void WideExtender::extend(const Ppu& ppu, uint8_t* canvas, int canvas_w) {
     int nvalid = 0, top = 0;
     for (int c = 0; c < kCols; ++c)
       if (r.valid[c]) { nvalid++; top = std::max(top, ++counts[r.id[c]]); }
-    if (nvalid && top * 4 >= nvalid * 3) { r.period = 1; continue; }  // mostly one tile
+    r.clean = false;
+    if (nvalid && top * 4 >= nvalid * 3) { r.period = 1; r.clean = top * 10 >= nvalid * 9; continue; }  // mostly one tile
     auto score = [&](int p, int& considered, int& match) {
       considered = match = 0;
       for (int c = 0; c + p < kCols; ++c) {
@@ -176,7 +205,10 @@ void WideExtender::extend(const Ppu& ppu, uint8_t* canvas, int canvas_w) {
       score(p, considered, match);
       // Needs enough evidence for its length, so a long period can't come
       // from a couple of chance matches.
-      if (considered >= 3 && match >= std::max(2, p / 2) && match * 10 >= considered * 6) r.period = p;
+      if (considered >= 3 && match >= std::max(2, p / 2) && match * 10 >= considered * 6) {
+        r.period = p;
+        r.clean = match * 10 >= considered * 9;
+      }
     }
     // A logo over a grid can make a multiple of the true period look best
     // (e.g. 15 for a 3-tile grid). Prefer a divisor that still fits often.
@@ -184,7 +216,11 @@ void WideExtender::extend(const Ppu& ppu, uint8_t* canvas, int canvas_w) {
       if (r.period % d) continue;
       int considered, match;
       score(d, considered, match);
-      if (considered >= 3 && match >= 2 && match * 10 >= considered * 3) { r.period = d; break; }
+      if (considered >= 3 && match >= 2 && match * 10 >= considered * 3) {
+        r.period = d;
+        r.clean = match * 10 >= considered * 9;
+        break;
+      }
     }
   }
 
@@ -218,7 +254,56 @@ void WideExtender::extend(const Ppu& ppu, uint8_t* canvas, int canvas_w) {
   for (size_t ri = 0; ri < rows_.size(); ++ri)
     if (weak[ri]) rows_[ri].period = weak[ri];
 
+  for (Row& r : rows_) compute_modes(r);
   find_lattice();
+
+  // In patterned bands, replace the odd tiles at the very edges of the
+  // original picture (ring posts, side stands) with the band's own tiles.
+  // Rows just under a band (the ring's corner lines on the floor) too.
+  for (size_t ri = 0; ri < rows_.size(); ++ri) {
+    Row& r = rows_[ri];
+    for (int c = 0; c < kCols; ++c) r.replace[c] = false;
+    if (!replace_edges || !r.period) continue;
+    bool band = r.period >= 2;
+    if (!band) {
+      for (int d = 1; d <= 2 && !band; ++d)
+        if (int(ri) - d >= 0 && rows_[ri - d].period >= 2) band = true;
+    }
+    if (!band) continue;
+    const int kMaxRun = 6;
+    for (int side = 0; side < 2; ++side) {
+      int run = 0;
+      for (int k = 0; k < kCols && run < kMaxRun; ++k) {
+        int c = side == 0 ? k : kCols - 1 - k;
+        if (!r.valid[c]) continue;
+        if (consistent(r, c, side == 0)) break;
+        r.replace[c] = true;
+        run++;
+      }
+    }
+  }
+
+  // Redraw replaced tiles inside the original picture, keeping sprites.
+  const uint8_t* frame = ppu.frame();
+  for (int y = 0; y < 240; ++y) {
+    const Row& r = rows_[row_of_line_[y]];
+    const int line = y - r.y0;
+    for (int c = 0; c < kCols; ++c) {
+      if (!r.replace[c]) continue;
+      int sr, sc;
+      const int ph = c % r.period;
+      sc = c < kCols / 2 ? r.mode_left[ph] : r.mode_right[ph];
+      sr = row_of_line_[y];
+      if (sc < 0) continue;
+      const Row& s = rows_[sr];
+      for (int px = 0; px < 8; ++px) {
+        int x = c * 8 - r.fx + px;
+        if (x < 0 || x > 255) continue;
+        if (frame[y * 256 + x] != bg_[y * 256 + x]) continue;  // sprite pixel stays
+        canvas[size_t(y) * canvas_w + margin + x] = bg_[(s.y0 + line % s.h) * 256 + sc * 8 - s.fx + px];
+      }
+    }
+  }
 
   // 4. Fill each extension pixel from the tile chosen for its position.
   for (int y = 0; y < 240; ++y) {

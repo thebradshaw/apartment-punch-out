@@ -12,7 +12,7 @@ namespace apo {
 namespace {
 enum Item {
   kGame, kRom, kWide, kAspect, kFilter, kBorder, kRunAhead, kVsync, kFullscreen,
-  kPunch, kFastInput, kPadCheck, kStart, kQuit, kCount
+  kOverscan, kPunch, kFastInput, kPadCheck, kStart, kQuit, kCount
 };
 
 const char* filter_name(Filter f) {
@@ -108,6 +108,7 @@ void Launcher::change(int item, int dir) {
       SDL_SetWindowFullscreen(win_, s_.fullscreen);
       break;
     case kPunch: s_.punch_xa = !s_.punch_xa; break;
+    case kOverscan: s_.crop_overscan = !s_.crop_overscan; break;
     case kFastInput:
       s_.fast_input = !s_.fast_input;
       status_ = "Fast input path takes effect next time the program starts.";
@@ -148,8 +149,13 @@ Launcher::Result Launcher::handle(const SDL_Event& e) {
   SDL_UnlockMutex(pending_lock_);
   if (!picked.empty()) accept_rom(picked);
 
+  if (e.type == SDL_EVENT_GAMEPAD_AXIS_MOTION) {
+    record_pad_event(e.gaxis.which, e.gaxis.timestamp);
+    last_pad_ = e.gaxis.which;
+  }
+  if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) last_pad_ = e.gbutton.which;
+
   if (in_pad_check_) {
-    if (e.type == SDL_EVENT_GAMEPAD_AXIS_MOTION) record_pad_event(e.gaxis.which, e.gaxis.timestamp);
     if (e.type == SDL_EVENT_GAMEPAD_ADDED)
       if (SDL_Gamepad* p = SDL_OpenGamepad(e.gdevice.which)) check_pads_.push_back(p);
     bool back = (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_ESCAPE) ||
@@ -181,11 +187,44 @@ Launcher::Result Launcher::handle(const SDL_Event& e) {
       case SDL_GAMEPAD_BUTTON_DPAD_LEFT: key = 2; break;
       case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: key = 3; break;
       case SDL_GAMEPAD_BUTTON_SOUTH: case SDL_GAMEPAD_BUTTON_START: key = 4; break;
-      case SDL_GAMEPAD_BUTTON_EAST: key = 5; break;
       default: break;
     }
   } else if (e.type == SDL_EVENT_DROP_FILE && e.drop.data) {
     accept_rom(e.drop.data);
+  } else if (e.type == SDL_EVENT_MOUSE_MOTION) {
+    int i = item_at(e.motion.x, e.motion.y);
+    if (i >= 0) cursor_ = i;
+  } else if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
+    int i = item_at(e.button.x, e.button.y);
+    if (i >= 0) {
+      cursor_ = i;
+      if (e.button.button == SDL_BUTTON_LEFT) key = 4;
+      else if (e.button.button == SDL_BUTTON_RIGHT) key = 2;
+    }
+  } else if (e.type == SDL_EVENT_MOUSE_WHEEL) {
+    key = e.wheel.y > 0 ? 3 : e.wheel.y < 0 ? 2 : -1;
+  }
+
+  // Left stick: move once when pushed, then repeat while held.
+  {
+    SDL_Gamepad* pad = last_pad_ ? SDL_GetGamepadFromID(last_pad_) : nullptr;
+    int dir = -1;
+    if (pad) {
+      int ax = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX);
+      int ay = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY);
+      if (ay < -20000) dir = 0;
+      else if (ay > 20000) dir = 1;
+      else if (ax < -20000) dir = 2;
+      else if (ax > 20000) dir = 3;
+    }
+    Uint64 now = SDL_GetTicks();
+    if (dir != stick_dir_) {
+      stick_dir_ = dir;
+      if (dir >= 0 && key < 0) { key = dir; stick_next_ms_ = now + 350; }
+    } else if (dir >= 0 && now >= stick_next_ms_ && key < 0) {
+      key = dir;
+      stick_next_ms_ = now + 120;
+    }
   }
 
   switch (key) {
@@ -207,6 +246,34 @@ Launcher::Result Launcher::handle(const SDL_Event& e) {
     default: break;
   }
   return Result::None;
+}
+
+std::string Launcher::pad_rate_text(SDL_JoystickID id) const {
+  auto it = pad_times_.find(id);
+  if (it == pad_times_.end() || it->second.size() <= 30) return "";
+  std::vector<Uint64> gaps;
+  const auto& v = it->second;
+  for (size_t i = 1; i < v.size(); ++i)
+    if (v[i] > v[i - 1] && v[i] - v[i - 1] < 100000000ull) gaps.push_back(v[i] - v[i - 1]);
+  if (gaps.size() <= 20) return "";
+  std::sort(gaps.begin(), gaps.end());
+  double hz = 1e9 / double(gaps[gaps.size() / 2]);
+  char buf[96];
+  const char* verdict = hz >= 500 ? "excellent" : hz >= 240 ? "good" : hz >= 120 ? "fair" : "slow";
+  std::snprintf(buf, sizeof buf, "about %.0f reports per second (%.1f ms) - %s", hz, 1000.0 / hz, verdict);
+  return buf;
+}
+
+int Launcher::item_at(float wx, float wy) const {
+  int ww, wh, ow, oh;
+  SDL_GetWindowSize(win_, &ww, &wh);
+  SDL_GetRenderOutputSize(ren_, &ow, &oh);
+  float x = wx * float(ow) / float(ww) / menu_scale_;
+  float y = wy * float(oh) / float(wh) / menu_scale_;
+  if (x < item_x0_ || x > item_x1_) return -1;
+  for (int i = 0; i < kCount; ++i)
+    if (y >= item_y_[i] - 3 && y < item_y_[i] + 11) return i;
+  return -1;
 }
 
 void Launcher::draw_controller_check() {
@@ -232,25 +299,11 @@ void Launcher::draw_controller_check() {
     std::string conn = cs == SDL_JOYSTICK_CONNECTION_WIRED ? "wired" : cs == SDL_JOYSTICK_CONNECTION_WIRELESS ? "wireless" : "connection unknown";
     text(32, y, std::string(name ? name : "Controller") + "  (" + conn + ")", 230, 230, 240);
 
-    // Median gap between reports while the stick is moving.
-    std::string rate = "move the stick...";
+    std::string rate = pad_rate_text(id);
     Uint8 cr = 170, cg = 170, cb = 190;
-    auto it = pad_times_.find(id);
-    if (it != pad_times_.end() && it->second.size() > 30) {
-      std::vector<Uint64> gaps;
-      const auto& v = it->second;
-      for (size_t i = 1; i < v.size(); ++i)
-        if (v[i] > v[i - 1] && v[i] - v[i - 1] < 100000000ull) gaps.push_back(v[i] - v[i - 1]);
-      if (gaps.size() > 20) {
-        std::sort(gaps.begin(), gaps.end());
-        double hz = 1e9 / double(gaps[gaps.size() / 2]);
-        char buf[96];
-        const char* verdict = hz >= 500 ? "excellent" : hz >= 240 ? "good" : hz >= 120 ? "fair" : "slow";
-        std::snprintf(buf, sizeof buf, "about %.0f reports per second (%.1f ms) - %s", hz, 1000.0 / hz, verdict);
-        rate = buf;
-        if (hz >= 240) { cr = 120; cg = 220; cb = 140; } else if (hz < 120) { cr = 230; cg = 140; cb = 120; }
-      }
-    }
+    if (rate.empty()) rate = "move the stick...";
+    else if (rate.find("excellent") != std::string::npos || rate.find("good") != std::string::npos) { cr = 120; cg = 220; cb = 140; }
+    else if (rate.find("slow") != std::string::npos) { cr = 230; cg = 140; cb = 120; }
     text(48, y + 12, rate, cr, cg, cb);
     y += 32;
   }
@@ -307,16 +360,21 @@ void Launcher::draw() {
           "  (removes built-in input delay)",
       "VSync       " + std::string(s_.vsync ? "On" : "Off (lowest lag, may tear)"),
       "Fullscreen  " + onoff(s_.fullscreen),
+      "Overscan    " + std::string(s_.crop_overscan ? "Hidden, like a TV" : "Shown (all 240 lines)"),
       "Punch keys  " + std::string(s_.punch_xa ? "X = left, A = right (Xbox)" : "A = left, B = right (NES layout)"),
       "Fast input  " + std::string(s_.fast_input ? "On" : "Off") + "  (direct controller reads)",
       "Controller check...",
       "START",
       "QUIT",
   };
+  menu_scale_ = scale;
+  item_x0_ = 24;
+  item_x1_ = cw - 24;
   float y = 64;
   for (int i = 0; i < kCount; ++i) {
     bool sel = i == cursor_;
     if (i == kStart) y += 8;
+    item_y_[i] = y;
     if (sel) {
       SDL_SetRenderDrawColor(ren_, 50, 50, 90, 255);
       SDL_FRect r{24, y - 3, cw - 48, 14};
@@ -326,7 +384,17 @@ void Launcher::draw() {
     y += 16;
   }
   if (!status_.empty()) centered(y + 12, status_, 120, 220, 140);
-  centered(h / scale - 20, "Arrows/D-pad: move and change   Enter/A: select   Esc: quit", 120, 120, 140);
+  {
+    std::string pad_line = "No controller input yet - press a button or move a stick";
+    if (SDL_Gamepad* p = last_pad_ ? SDL_GetGamepadFromID(last_pad_) : nullptr) {
+      std::string rate = pad_rate_text(last_pad_);
+      pad_line = std::string(SDL_GetGamepadName(p) ? SDL_GetGamepadName(p) : "Controller") + ": " +
+                 (rate.empty() ? "move the left stick to measure its report rate" : rate);
+    }
+    centered(h / scale - 48, pad_line, 150, 190, 230);
+  }
+  centered(h / scale - 20, "Stick/D-pad/arrows or mouse: move   A/Enter/click: select   Left/Right/wheel: change   Esc: quit",
+           120, 120, 140);
   centered(h / scale - 34, "Drag a ROM onto this window to add it", 120, 120, 140);
   SDL_SetRenderScale(ren_, 1, 1);
   SDL_RenderPresent(ren_);

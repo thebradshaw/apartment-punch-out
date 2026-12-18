@@ -1,5 +1,5 @@
-"""Draws the program icon (an original boxing glove and a beer mug) as pixel
-art and writes assets/icon.png, assets/icon.ico and src/app/icon_data.h.
+"""Draws the program icon (an original pixel-art beer bottle standing in front
+of a boxing glove lying on its side) and writes assets/icon.png, assets/icon.ico and src/app/icon_data.h.
 Run with: python3 tools/make_icon.py"""
 import os
 import sys
@@ -24,40 +24,45 @@ def outline(img, color):
     return Image.alpha_composite(out, img)
 
 
-# Beer mug (behind).
-mug = layer()
-d = ImageDraw.Draw(mug)
-d.rounded_rectangle((52, 26, 62, 50), radius=5, outline=(200, 220, 230, 255), width=3)  # handle
-d.rectangle((32, 22, 54, 58), fill=(236, 160, 24, 255))                                # beer
-for x in (36, 42, 48):
-    d.line((x, 26, x, 55), fill=(250, 196, 64, 255))                                    # glass ribs
-d.line((53, 22, 53, 58), fill=(196, 120, 16, 255))
-for (bx, by) in ((38, 44), (45, 35), (50, 50), (40, 30)):
-    d.point((bx, by), fill=(255, 236, 170, 255))                                        # bubbles
-d.rectangle((32, 56, 54, 59), fill=(205, 215, 225, 255))                                # glass base
-for (cx, cy, r) in ((35, 20, 5), (42, 17, 6), (50, 19, 5), (55, 23, 3), (33, 25, 3)):
-    d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=(252, 250, 240, 255))              # foam
-d.ellipse((54, 24, 58, 32), fill=(252, 250, 240, 255))                                  # drip
-mug = outline(mug, (60, 34, 10, 255))
+# Shadow on the table.
+shadow = layer()
+ImageDraw.Draw(shadow).ellipse((4, 56, 62, 63), fill=(0, 0, 0, 70))
 
-# Boxing glove (front): a padded fist seen from the side, thumb forward,
-# laced white cuff below.
+# Boxing glove lying on its side (behind): red fist on the left, white cuff
+# with a red strap reaching right.
 glove = layer()
 d = ImageDraw.Draw(glove)
-d.rounded_rectangle((11, 40, 31, 59), radius=3, fill=(245, 245, 245, 255))             # cuff
-d.line((11, 47, 31, 47), fill=(205, 205, 215, 255))
-for y in (50, 53, 56):
-    d.line((16, y, 26, y), fill=(190, 30, 30, 255))                                     # laces
-d.rounded_rectangle((5, 8, 37, 44), radius=13, fill=(214, 30, 36, 255))                 # padded fist
-d.ellipse((5, 4, 33, 26), fill=(214, 30, 36, 255))                                      # rounded top knuckles
-d.ellipse((26, 18, 42, 42), fill=(200, 24, 32, 255))                                    # thumb, curled forward
-d.arc((26, 18, 42, 42), start=120, end=250, fill=(130, 10, 18, 255), width=2)           # thumb crease
-d.line((9, 36, 27, 36), fill=(160, 16, 24, 255))                                        # wrist seam
-d.ellipse((10, 9, 22, 19), fill=(248, 110, 110, 255))                                   # shine
-d.ellipse((12, 10, 17, 14), fill=(255, 200, 200, 255))
-glove = outline(glove, (70, 8, 12, 255))
+d.rounded_rectangle((26, 30, 61, 56), radius=6, fill=(242, 242, 246, 255))             # white cuff
+d.line((30, 43, 58, 43), fill=(205, 205, 215, 255))                                     # cuff seam
+d.rounded_rectangle((42, 28, 52, 58), radius=2, fill=(206, 28, 34, 255))               # red strap
+d.line((43, 30, 51, 30), fill=(240, 90, 90, 255))
+d.line((58, 34, 58, 52), fill=(210, 210, 220, 255))                                     # cuff opening
+d.ellipse((2, 22, 38, 58), fill=(212, 30, 36, 255))                                     # fist
+d.ellipse((24, 40, 40, 58), fill=(192, 22, 30, 255))                                    # thumb
+d.arc((24, 40, 40, 58), start=200, end=330, fill=(130, 10, 18, 255), width=2)
+d.ellipse((7, 26, 19, 35), fill=(246, 112, 112, 255))                                   # shine
+d.ellipse((9, 27, 14, 31), fill=(255, 205, 205, 255))
+glove = outline(glove, (62, 8, 12, 255))
 
-icon = Image.alpha_composite(mug, glove)
+# Beer bottle standing in front.
+bottle = layer()
+d = ImageDraw.Draw(bottle)
+amber, dark, light = (204, 122, 22, 255), (150, 78, 10, 255), (246, 184, 70, 255)
+d.rectangle((25, 7, 31, 20), fill=amber)                                                # neck
+d.rectangle((24, 3, 32, 7), fill=(60, 40, 30, 255))                                     # cap
+d.line((24, 7, 32, 7), fill=(120, 100, 90, 255))
+d.polygon([(25, 20), (31, 20), (37, 28), (19, 28)], fill=amber)                          # shoulders
+d.rounded_rectangle((19, 27, 37, 60), radius=3, fill=amber)                             # body
+d.rectangle((34, 28, 36, 58), fill=dark)                                                # shaded side
+d.line((22, 29, 22, 57), fill=light)                                                    # highlight
+d.line((26, 9, 26, 19), fill=light)
+d.rectangle((19, 38, 37, 47), fill=(236, 226, 196, 255))                                # label
+d.line((22, 42, 34, 42), fill=(180, 40, 40, 255))
+for (x, y) in ((29, 31), (32, 34), (27, 51), (31, 55), (24, 33)):
+    d.point((x, y), fill=(255, 230, 170, 255))                                          # condensation
+bottle = outline(bottle, (58, 30, 8, 255))
+
+icon = Image.alpha_composite(Image.alpha_composite(shadow, glove), bottle)
 
 assets = os.path.join(ROOT, "assets")
 os.makedirs(assets, exist_ok=True)

@@ -17,6 +17,9 @@ struct Settings {
   PixelAspect aspect = PixelAspect::Tv;
   Filter filter = Filter::None;
   bool border = false;
+  // Hide the top and bottom 8 lines, as TVs did. Many NES games leave
+  // stray tiles there because nobody was expected to see them.
+  bool crop_overscan = true;
   int run_ahead = 1;     // frames, 0-2
   bool vsync = true;
   bool fullscreen = false;

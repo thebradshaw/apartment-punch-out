@@ -8,8 +8,8 @@ namespace apo {
 
 int VideoComposer::canvas_width(const Settings& s) {
   if (!s.widescreen) return 256;
-  // Wide enough to fill 16:9 at 240 lines, rounded up to whole tiles per side.
-  float w = 240.0f * 16.0f / 9.0f / pixel_aspect(s);
+  // Wide enough to fill 16:9 at the visible height, rounded up to whole tiles per side.
+  float w = float(lines(s)) * 16.0f / 9.0f / pixel_aspect(s);
   int margin = int(std::ceil((w - 256.0f) / 2.0f / 8.0f)) * 8;
   return 256 + margin * 2;
 }
@@ -28,12 +28,15 @@ void VideoComposer::compose(const Ppu& ppu, const Settings& s, int& out_w, int& 
   if (margin) extender_.extend(ppu, canvas_.data(), cw);
 
   const int k = scale(s);
+  const int top = s.crop_overscan ? 8 : 0;
+  const int vis = lines(s);
   out_w = cw * k;
-  out_h = 240 * k;
+  out_h = vis * k;
   rgb_.resize(size_t(out_w) * out_h);
 
   if (k == 1) {
-    for (size_t i = 0; i < canvas_.size(); ++i) rgb_[i] = kNesPalette[canvas_[i] & 63];
+    const uint8_t* src = canvas_.data() + size_t(top) * cw;
+    for (size_t i = 0; i < size_t(cw) * vis; ++i) rgb_[i] = kNesPalette[src[i] & 63];
     return;
   }
 
@@ -41,8 +44,8 @@ void VideoComposer::compose(const Ppu& ppu, const Settings& s, int& out_w, int& 
   // aperture mask and a little horizontal glow.
   const bool crt = s.filter == Filter::Crt;
   static constexpr float kRow[3] = {1.0f, 0.92f, 0.45f};
-  for (int y = 0; y < 240; ++y) {
-    const uint8_t* row = canvas_.data() + size_t(y) * cw;
+  for (int y = 0; y < vis; ++y) {
+    const uint8_t* row = canvas_.data() + size_t(y + top) * cw;
     for (int x = 0; x < cw; ++x) {
       uint32_t c = kNesPalette[row[x] & 63];
       float r = float(c >> 16 & 255), g = float(c >> 8 & 255), b = float(c & 255);

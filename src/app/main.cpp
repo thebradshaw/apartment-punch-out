@@ -192,7 +192,7 @@ class Game {
     if (tex_) {
       // Fit the picture, honouring the chosen pixel shape.
       float pic_w = float(VideoComposer::canvas_width(s_)) * VideoComposer::pixel_aspect(s_);
-      float pic_h = 240.0f;
+      float pic_h = float(VideoComposer::lines(s_));
       float k = std::min(float(ww) / pic_w, float(wh) / pic_h);
       if (s_.border && !s_.widescreen) k *= 0.92f;
       SDL_FRect dst{(ww - pic_w * k) / 2, (wh - pic_h * k) / 2, pic_w * k, pic_h * k};
