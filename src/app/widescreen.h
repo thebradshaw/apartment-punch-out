@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <unordered_map>
 #include <vector>
 
 #include "core/ppu.h"
@@ -46,6 +47,17 @@ class WideExtender {
     bool replace[kCols] = {};
   };
   void compute_modes(Row& r);
+  void apply_memory(int ri, Row& r);
+
+  // What each row looked like when its pattern was last read clearly, keyed
+  // by the tiles at its outer edges (which stay put while the scene does).
+  // When the opponent or a punch covers the band, the remembered pattern is
+  // used, so the sides don't flicker back to the posts.
+  struct Memory {
+    int period = 0;
+    uint64_t id_l[16] = {}, id_r[16] = {};
+  };
+  std::unordered_map<uint64_t, Memory> memory_[32];
 
   bool consistent(const Row& r, int c, bool left_side) const;
   // Finds an on-screen tile (row index, column) to stand in for (ri, c).

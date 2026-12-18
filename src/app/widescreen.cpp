@@ -21,33 +21,29 @@ void WideExtender::compute_modes(Row& r) {
   const int p = r.period;
   if (!p) return;
   for (int ph = 0; ph < p; ++ph) {
+    std::vector<int> cols;
+    for (int c = ph; c < kCols; c += p)
+      if (r.valid[c]) cols.push_back(c);
+    std::unordered_map<uint64_t, int> counts;
+    int best_n = 0;
+    for (int c : cols) best_n = std::max(best_n, ++counts[r.id[c]]);
     for (int side = 0; side < 2; ++side) {
-      // Walk from this side's edge inwards; a later tile only wins with a
-      // strictly higher count.
-      std::unordered_map<uint64_t, int> counts;
+      // The most common tile for this position; on a tie, the one that
+      // appears nearest this side's edge, so the extension continues what
+      // is at the edge rather than something in the middle.
+      int best_col = -1;
       uint64_t best = 0;
-      int best_n = 0, best_col = -1;
-      std::vector<int> cols;
-      for (int c = ph; c < kCols; c += p) cols.push_back(c);
-      if (side == 1) std::reverse(cols.begin(), cols.end());
-      for (int c : cols) {
-        if (!r.valid[c]) continue;
-        int n = ++counts[r.id[c]];
-        if (n > best_n) {
-          best_n = n;
-          if (best != r.id[c] || best_col < 0) { best = r.id[c]; }
-        }
+      const int n = int(cols.size());
+      for (int k = 0; k < n; ++k) {
+        int c = cols[side == 0 ? k : n - 1 - k];
+        if (counts[r.id[c]] == best_n) { best = r.id[c]; best_col = c; break; }
       }
-      // Column nearest this edge that shows the chosen tile.
-      for (int c : cols)
-        if (r.valid[c] && r.id[c] == best) { best_col = c; break; }
-      // Every tile in this position is different (an irregular crowd):
-      // take the one nearest the middle rather than the screen edge, which
-      // is where posts and stands sit.
-      if (best_n == 1) {
+      // An irregular row on a screen without a diagonal repeat (the crowd):
+      // every tile differs, so take the one nearest the middle rather than
+      // the edge, which is where posts and stands sit.
+      if (best_n == 1 && !lat_v_ && n) {
         int bestd = 1 << 30;
         for (int c : cols) {
-          if (!r.valid[c]) continue;
           int d = std::abs(c * 2 + 1 - kCols);
           if (d < bestd) { bestd = d; best_col = c; best = r.id[c]; }
         }
@@ -121,6 +117,57 @@ void WideExtender::resolve(int ri, int c, int& out_r, int& out_c) const {
   if (dir > 0) { for (int cc = 0; cc < kCols; ++cc) if (r.valid[cc]) { out_c = cc; return; } }
   else { for (int cc = kCols - 1; cc >= 0; --cc) if (r.valid[cc]) { out_c = cc; return; } }
   out_c = -1;
+}
+
+void WideExtender::apply_memory(int ri, Row& r) {
+  if (ri >= 32) return;
+  // Signature: the two outermost visible tiles on each side, plus geometry.
+  uint64_t sig = 1469598103934665603ull;
+  auto mix = [&](uint64_t v) { sig = (sig ^ v) * 1099511628211ull; };
+  mix(uint64_t(r.h) | (uint64_t(r.fx) << 8));
+  int seen = 0;
+  for (int c = 0; c < kCols && seen < 2; ++c) if (r.valid[c]) { mix(r.id[c]); seen++; }
+  seen = 0;
+  for (int c = kCols - 1; c >= 0 && seen < 2; --c) if (r.valid[c]) { mix(r.id[c]); seen++; }
+
+  auto& mem = memory_[ri];
+  if (mem.size() > 64) mem.clear();
+  auto it = mem.find(sig);
+  const bool fresh_ok = r.period > 0;
+  if (fresh_ok) {
+    // Keep the first clear reading, but switch to a smaller period that
+    // divides it (8 -> 4), which is the more basic repeat.
+    bool store = it == mem.end() || it->second.period == 0 ||
+                 (r.period < it->second.period && it->second.period % r.period == 0);
+    if (store) {
+      Memory m;
+      m.period = r.period;
+      for (int ph = 0; ph < r.period; ++ph) { m.id_l[ph] = r.mode_id_l[ph]; m.id_r[ph] = r.mode_id_r[ph]; }
+      it = mem.insert_or_assign(sig, m).first;
+    }
+  }
+  if (it == mem.end() || it->second.period == 0) return;
+
+  // Use the remembered pattern, finding where its tiles are on screen now.
+  const Memory& m = it->second;
+  const int fresh_period = r.period;
+  int fresh_l[16], fresh_r[16];
+  for (int ph = 0; ph < 16; ++ph) { fresh_l[ph] = r.mode_left[ph]; fresh_r[ph] = r.mode_right[ph]; }
+  r.period = m.period;
+  for (int ph = 0; ph < m.period; ++ph) {
+    r.mode_id_l[ph] = m.id_l[ph];
+    r.mode_id_r[ph] = m.id_r[ph];
+    r.mode_left[ph] = r.mode_right[ph] = -1;
+    for (int c = ph; c < kCols; c += m.period)
+      if (r.valid[c] && r.id[c] == m.id_l[ph]) { r.mode_left[ph] = c; break; }
+    for (int c = ph + ((kCols - 1 - ph) / m.period) * m.period; c >= 0; c -= m.period)
+      if (r.valid[c] && r.id[c] == m.id_r[ph]) { r.mode_right[ph] = c; break; }
+    // Tiles recoloured (a crowd flash): fall back to this frame's reading.
+    if (fresh_period == m.period) {
+      if (r.mode_left[ph] < 0) r.mode_left[ph] = fresh_l[ph];
+      if (r.mode_right[ph] < 0) r.mode_right[ph] = fresh_r[ph];
+    }
+  }
 }
 
 void WideExtender::find_lattice() {
@@ -254,8 +301,9 @@ void WideExtender::extend(const Ppu& ppu, uint8_t* canvas, int canvas_w) {
   for (size_t ri = 0; ri < rows_.size(); ++ri)
     if (weak[ri]) rows_[ri].period = weak[ri];
 
-  for (Row& r : rows_) compute_modes(r);
   find_lattice();
+  for (Row& r : rows_) compute_modes(r);
+  for (size_t ri = 0; ri < rows_.size(); ++ri) apply_memory(int(ri), rows_[ri]);
 
   // In patterned bands, replace the odd tiles at the very edges of the
   // original picture (ring posts, side stands) with the band's own tiles.
