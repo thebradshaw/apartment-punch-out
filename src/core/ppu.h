@@ -34,6 +34,19 @@ class Ppu {
   uint8_t line_fine_x(int line) const { return line_fx_[line]; }
   uint8_t line_fine_y(int line) const { return line_fy_[line]; }
   uint64_t frame_count() const { return frame_count_; }
+  // Nametable bytes written by the game during the last frame. A new screen
+  // being loaded writes hundreds.
+  int frame_nt_writes() const { return last_nt_writes_; }
+  // Horizontal scroll at the start of each line, 0-511 across the two
+  // nametables side by side.
+  uint16_t line_scroll_x(int line) const { return line_sx_[line]; }
+  // Background straight from the nametables just beyond the left and right
+  // edges of each line (kSide pixels each), for widescreen. Columns the game
+  // has not written yet hold whatever was there before. The left buffer runs
+  // 8 pixels further, into the column the game may hide on the left.
+  static constexpr int kSide = 96;
+  const uint8_t* side_left(int line) const { return side_l_[line]; }
+  const uint8_t* side_right(int line) const { return side_r_[line]; }
 
   void serialize(Archive& a) {
     a.io(ctrl_); a.io(mask_); a.io(status_); a.io(oam_addr_); a.io(v_); a.io(t_);
@@ -82,6 +95,12 @@ class Ppu {
   bool left_clip_[kHeight] = {};
   uint8_t line_fx_[kHeight] = {};
   uint8_t line_fy_[kHeight] = {};
+  // Derived each frame, not saved.
+  uint16_t line_sx_[kHeight] = {};
+  uint8_t side_l_[kHeight][kSide + 8] = {};
+  int nt_writes_ = 0, last_nt_writes_ = 0;
+  uint8_t side_r_[kHeight][kSide] = {};
+  void render_sides(int line, uint16_t v0, uint8_t fine_x);
 };
 
 }  // namespace apo

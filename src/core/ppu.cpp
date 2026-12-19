@@ -80,6 +80,7 @@ void Ppu::write_reg(uint16_t addr, uint8_t v) {
       w_ = !w_;
       break;
     case 7:
+      if ((v_ & 0x3FFF) >= 0x2000 && (v_ & 0x3FFF) < 0x3F00) nt_writes_++;
       vram_write(v_, v);
       v_ += (ctrl_ & 4) ? 32 : 1;
       break;
@@ -101,10 +102,44 @@ void Ppu::inc_y() {
   v_ = (v_ & ~0x03E0) | uint16_t(y << 5);
 }
 
+void Ppu::render_sides(int line, uint16_t v0, uint8_t fine_x) {
+  const bool show_bg = mask_ & 0x08;
+  const uint8_t gray = (mask_ & 1) ? 0x30 : 0x3F;
+  const int x0 = ((((v0 >> 10) & 1) << 8) | ((v0 & 31) << 3)) + fine_x;
+  const uint16_t vrow = v0 & 0x7BE0;  // fine Y, vertical nametable, coarse Y
+  for (int side = 0; side < 2; ++side) {
+    uint8_t* out = side == 0 ? side_l_[line] : side_r_[line];
+    const int start = side == 0 ? -kSide : 256;
+    const int count = side == 0 ? kSide + 8 : kSide;
+    int cached = -1;
+    uint8_t lo = 0, hi = 0, palsel = 0;
+    for (int i = 0; i < count; ++i) {
+      if (!show_bg) { out[i] = pal_[0] & gray; continue; }
+      const int X = (x0 + start + i) & 511;
+      const int col = X >> 3;
+      if (col != cached) {
+        cached = col;
+        const uint16_t v = uint16_t(vrow | ((col >> 5) << 10) | (col & 31));
+        const uint8_t id = nt_[nt_index(0x2000 | (v & 0x0FFF))];
+        const uint8_t at = nt_[nt_index(0x23C0 | (v & 0x0C00) | ((v >> 4) & 0x38) | ((v >> 2) & 0x07))];
+        palsel = (at >> (((v >> 4) & 4) | (v & 2))) & 3;
+        const uint16_t base = uint16_t(((ctrl_ & 0x10) << 8) | (id << 4) | ((v >> 12) & 7));
+        lo = mapper_->ppu_peek(base);
+        hi = mapper_->ppu_peek(base + 8);
+      }
+      const int b = 7 - (X & 7);
+      const uint8_t px = uint8_t(((lo >> b) & 1) | (((hi >> b) & 1) << 1));
+      out[i] = pal_[px ? ((palsel << 2) | px) : 0] & gray;
+    }
+  }
+}
+
 void Ppu::render_line(int line) {
   uint8_t bg[256 + 16];
   line_fx_[line] = fine_x_;
   line_fy_[line] = uint8_t((v_ >> 12) & 7);
+  line_sx_[line] = uint16_t((((v_ >> 10) & 1) << 8) | ((v_ & 31) << 3) | fine_x_);
+  render_sides(line, v_, fine_x_);
   // Background: 33 tiles fetched left to right, as hardware does.
   const bool show_bg = mask_ & 0x08;
   for (int tile = 0; tile < 33; ++tile) {
@@ -216,6 +251,9 @@ bool Ppu::tick() {
       left_clip_[line_] = false;
       line_fx_[line_] = 0;
       line_fy_[line_] = uint8_t(line_ & 7);
+      line_sx_[line_] = 0;
+      for (int i = 0; i < kSide; ++i) side_r_[line_][i] = c;
+      for (int i = 0; i < kSide + 8; ++i) side_l_[line_][i] = c;
     }
   }
 
@@ -223,6 +261,8 @@ bool Ppu::tick() {
     status_ |= 0x80;
     frame_done_ = true;
     frame_count_++;
+    last_nt_writes_ = nt_writes_;
+    nt_writes_ = 0;
     if (ctrl_ & 0x80) nmi = true;
   }
   if (nmi_line_) { nmi_line_ = false; nmi = true; }

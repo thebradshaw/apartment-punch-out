@@ -116,13 +116,13 @@ void WideExtender::resolve(int ri, int c, int& out_r, int& out_c) const {
 
   // No pattern. Look near the edge for a tile that repeats beside itself
   // (a wall texture), not a one-off like the edge of a score box.
+  // Three in a row, so two equal digits on the round clock ("1:11") don't
+  // count as a texture.
   for (int k = 0; k < 8; ++k) {
     int cc = dir > 0 ? k : kCols - 1 - k;
-    if (!r.valid[cc]) continue;
-    for (int d = 1; d <= 2; ++d) {
-      int o = cc + dir * d;
-      if (o >= 0 && o < kCols && r.valid[o] && r.id[o] == r.id[cc]) { out_c = cc; return; }
-    }
+    int o1 = cc + dir, o2 = cc + 2 * dir;
+    if (o2 < 0 || o2 >= kCols || !r.valid[cc] || !r.valid[o1] || !r.valid[o2]) continue;
+    if (r.id[o1] == r.id[cc] && r.id[o2] == r.id[cc]) { out_c = cc; return; }
   }
   // Otherwise take the texture from the nearest clean row of one repeating
   // tile above or below (the wall above the score boxes).
@@ -155,6 +155,8 @@ void WideExtender::apply_memory(int ri, Row& r) {
 
   auto& mem = memory_[ri];
   if (mem.size() > 64) mem.clear();
+  row_sig_[ri] = sig;
+  row_stored_[ri] = false;
   auto it = mem.find(sig);
   const bool fresh_ok = r.period > 0;
   if (fresh_ok) {
@@ -175,6 +177,7 @@ void WideExtender::apply_memory(int ri, Row& r) {
       m.score = score;
       for (int ph = 0; ph < r.period; ++ph) { m.id_l[ph] = r.mode_id_l[ph]; m.id_r[ph] = r.mode_id_r[ph]; }
       it = mem.insert_or_assign(sig, m).first;
+      row_stored_[ri] = true;
     }
   }
   if (it == mem.end() || it->second.period == 0) return;
@@ -228,10 +231,48 @@ void WideExtender::find_lattice() {
   }
 }
 
+bool WideExtender::track_scroll(const Ppu& ppu) {
+  // A new screen being loaded (hundreds of nametable writes) ends the scene.
+  if (ppu.frame_nt_writes() >= 256) { scroll_scene_ = false; scroll_frames_ = 0; }
+  int ahead = 0, back = 0, bands = 1;
+  for (int y = 0; y < 240; ++y) {
+    const int sx = ppu.line_scroll_x(y);
+    if (y && sx != ppu.line_scroll_x(y - 1)) bands++;
+    const int d = ((sx - prev_sx_[y] + 768) & 511) - 256;
+    prev_sx_[y] = uint16_t(sx);
+    if (d > 0 && d <= 16) ahead++;
+    else if (d < 0 && d >= -16) back++;
+  }
+  // Steady movement in one direction over several frames, with layers
+  // moving at different speeds (the skyline, river, fence and path). A
+  // screen shake goes both ways, and the ring floor shifting under the
+  // fighters is a single layer, so neither counts.
+  // (A line or two right at a layer split can land either side by timing.)
+  const int major = std::max(ahead, back), minor = std::min(ahead, back);
+  if (minor * 4 > major || bands < 5) scroll_frames_ = 0;
+  else if (major >= 8) scroll_frames_++;
+  if (scroll_frames_ >= 3) scroll_scene_ = true;
+  return scroll_scene_;
+}
+
 void WideExtender::extend(const Ppu& ppu, uint8_t* canvas, int canvas_w) {
   const int margin = (canvas_w - 256) / 2;
+  const bool scrolling = track_scroll(ppu);
   if (margin <= 0) return;
   bg_ = ppu.background();
+
+  if (scrolling && margin <= Ppu::kSide) {
+    for (int y = 0; y < 240; ++y) {
+      uint8_t* out = canvas + size_t(y) * canvas_w;
+      const uint8_t* l = ppu.side_left(y);
+      const uint8_t* r = ppu.side_right(y);
+      for (int i = 0; i < margin; ++i) out[i] = l[Ppu::kSide - margin + i];
+      if (ppu.left_clipped(y))
+        for (int i = 0; i < 8; ++i) out[margin + i] = l[Ppu::kSide + i];
+      for (int i = 0; i < margin; ++i) out[margin + 256 + i] = r[i];
+    }
+    return;
+  }
 
   // 1. Split the screen into tile rows using the scroll's fine Y.
   rows_.clear();
@@ -360,7 +401,7 @@ void WideExtender::extend(const Ppu& ppu, uint8_t* canvas, int canvas_w) {
         }
       }
     }
-    const int kMaxRun = 6;
+    const int kMaxRun = 4;  // the posts are at most 4 tiles wide
     for (int side = 0; side < 2; ++side) {
       int run = 0;
       for (int k = 0; k < kCols && run < kMaxRun; ++k) {
@@ -381,6 +422,21 @@ void WideExtender::extend(const Ppu& ppu, uint8_t* canvas, int canvas_w) {
       }
       if (outer < 0 || !r.replace[outer]) continue;
       for (int c = side == 0 ? 0 : outer + 1; side == 0 ? c < outer : c < kCols; ++c) r.replace[c] = true;
+    }
+    // The opponent is drawn with background tiles, so when he leans or
+    // celebrates towards a side his tiles look just like a post. Use the
+    // edge columns found in the row's best reading instead, when there is one.
+    if (ri < 32) {
+      auto it = memory_[ri].find(row_sig_[ri]);
+      if (it != memory_[ri].end()) {
+        Memory& m = it->second;
+        if (row_stored_[ri] || !m.has_replace) {
+          for (int c = 0; c < kCols; ++c) m.replace[c] = r.replace[c];
+          m.has_replace = true;
+        } else {
+          for (int c = 0; c < kCols; ++c) r.replace[c] = m.replace[c];
+        }
+      }
     }
   }
 

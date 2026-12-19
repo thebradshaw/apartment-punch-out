@@ -57,13 +57,27 @@ class WideExtender {
     int period = 0;
     int score = 0;  // how many on-screen tiles agreed with this reading
     uint64_t id_l[16] = {}, id_r[16] = {};
+    // Edge tiles that were replaced in that reading (the posts). Kept with
+    // it, so an opponent leaning towards the side is never painted over.
+    bool has_replace = false;
+    bool replace[kCols] = {};
   };
+  uint64_t row_sig_[32] = {};
+  bool row_stored_[32] = {};
   std::unordered_map<uint64_t, Memory> memory_[32];
 
   bool consistent(const Row& r, int c, bool left_side) const;
   // Finds an on-screen tile (row index, column) to stand in for (ri, c).
   void resolve(int ri, int c, int& out_r, int& out_c) const;
   void find_lattice();
+  // Scenes that scroll sideways (the training run by the river) already have
+  // the real scenery beyond the screen edges in the game's nametables. Once
+  // a scene is seen scrolling steadily, the sides are drawn straight from
+  // there until the next screen is loaded.
+  bool track_scroll(const Ppu& ppu);
+  uint16_t prev_sx_[240] = {};
+  int scroll_frames_ = 0;
+  bool scroll_scene_ = false;
 
   std::vector<Row> rows_;
   int row_of_line_[240] = {};
