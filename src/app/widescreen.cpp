@@ -467,13 +467,17 @@ void WideExtender::extend(const Ppu& ppu, uint8_t* canvas, int canvas_w) {
         if (int(ri) - d >= 0 && rows_[ri - d].period >= 2) band = true;
     }
     if (!band) continue;
+    bool under[kCols] = {};
     if (r.period == 1) {
       // Under the band the outer columns are where the posts stood; their
       // turnbuckle sprites can poke out onto the mat, so clear them too.
+      // The mat is one plain tile, so this is always safe, whatever the
+      // memory below decides.
       for (int side = 0; side < 2; ++side) {
         int marked = 0;
         for (int k = 0; k < kCols && marked < 2; ++k) {
           int c = side == 0 ? k : kCols - 1 - k;
+          under[c] = true;
           if (r.valid[c]) { r.replace[c] = true; marked++; }
         }
       }
@@ -524,9 +528,17 @@ void WideExtender::extend(const Ppu& ppu, uint8_t* canvas, int canvas_w) {
         }
       }
     }
+    for (int c = 0; c < kCols; ++c) if (under[c]) r.replace[c] = true;
   }
 
   // Redraw replaced tiles inside the original picture, keeping sprites.
+  const uint8_t* frame = ppu.frame();
+  const uint8_t* oam = ppu.frame_oam();
+  const int marker_h = ppu.tall_sprites() ? 16 : 8;
+  auto in_marker = [&](int x, int y) {
+    const int top = oam[0] + 1, left = oam[3];
+    return y >= top && y < top + marker_h && x >= left && x < left + 8;
+  };
   for (int y = 0; y < 240; ++y) {
     const Row& r = rows_[row_of_line_[y]];
     const int line = y - r.y0;
@@ -541,9 +553,10 @@ void WideExtender::extend(const Ppu& ppu, uint8_t* canvas, int canvas_w) {
       for (int px = 0; px < 8; ++px) {
         int x = c * 8 - r.fx + px;
         if (x < 0 || x > 255) continue;
-        // Sprites in these edge tiles are pieces of the ring posts (the
-        // turnbuckles), so they go with the posts. Fighters and the referee
-        // never stand in the outer columns of the crowd band.
+        // Keep sprites (the opponent is drawn with sprites and may lean over
+        // the posts), except sprite 0: the game parks it at the ring's edge
+        // as a timing marker, and it shows as a speck on the mat.
+        if (frame[y * 256 + x] != bg_[y * 256 + x] && !in_marker(x, y)) continue;
         canvas[size_t(y) * canvas_w + margin + x] = bg_[(s.y0 + line % s.h) * 256 + sc * 8 - s.fx + px];
       }
     }
