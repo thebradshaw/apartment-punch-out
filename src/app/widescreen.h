@@ -63,6 +63,10 @@ class WideExtender {
     bool replace[kCols] = {};
   };
   uint64_t row_sig_[32] = {};
+  // How many frames each tile has stayed the same.
+  static constexpr int kSteadyFrames = 20;
+  uint64_t last_id_[32][kCols] = {};
+  int stable_[32][kCols] = {};
   bool row_stored_[32] = {};
   std::unordered_map<uint64_t, Memory> memory_[32];
 
@@ -75,6 +79,7 @@ class WideExtender {
   // a scene is seen scrolling steadily, the sides are drawn straight from
   // there until the next screen is loaded.
   bool track_scroll(const Ppu& ppu);
+  void extend_sprite_chains(const Ppu& ppu, uint8_t* canvas, int canvas_w, int margin);
   uint16_t prev_sx_[240] = {};
   int scroll_frames_ = 0;
   bool scroll_scene_ = false;

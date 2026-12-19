@@ -93,6 +93,19 @@ void WideExtender::resolve(int ri, int c, int& out_r, int& out_c) const {
 
   if (own_period()) return;
 
+  // The wall beside the score boxes: the same tile at both outer edges, or
+  // twice at this edge, is the wall's own texture for this row. Continue it
+  // rather than borrowing the plainer wall from another row.
+  if (!r.period) {
+    int lo = -1, hi = -1;
+    for (int cc = 0; cc < kCols; ++cc) if (r.valid[cc]) { lo = cc; break; }
+    for (int cc = kCols - 1; cc >= 0; --cc) if (r.valid[cc]) { hi = cc; break; }
+    if (lo >= 0 && hi > lo + 1) {
+      const int e = dir > 0 ? lo : hi, in = e + dir;
+      if (r.id[lo] == r.id[hi] || (r.valid[in] && r.id[in] == r.id[e])) { out_c = e; return; }
+    }
+  }
+
   // Borrow from the nearest patterned row whose edge tile matches ours,
   // e.g. grid rows above and below a logo.
   {
@@ -255,6 +268,58 @@ bool WideExtender::track_scroll(const Ppu& ppu) {
   return scroll_scene_;
 }
 
+void WideExtender::extend_sprite_chains(const Ppu& ppu, uint8_t* canvas, int canvas_w, int margin) {
+  // Scenery drawn with sprites (the fence posts by the river) is a row of
+  // identical sprites evenly spaced around the whole 256-pixel width. On the
+  // NES they pop in and out at the screen edges; continue the row into the
+  // sides so they scroll in from the far left and out at the far right.
+  if (!ppu.sprites_shown()) return;
+  const uint8_t* oam = ppu.frame_oam();
+  const int h = ppu.tall_sprites() ? 16 : 8;
+  bool used[64] = {};
+  for (int i = 0; i < 64; ++i) {
+    if (used[i] || oam[i * 4] >= 0xEF) continue;
+    int members[64], n = 0;
+    for (int j = i; j < 64; ++j)
+      if (!used[j] && oam[j * 4] == oam[i * 4] && oam[j * 4 + 1] == oam[i * 4 + 1] &&
+          oam[j * 4 + 2] == oam[i * 4 + 2])
+        members[n++] = j;
+    if (n < 4) continue;
+    int xs[64];
+    for (int k = 0; k < n; ++k) xs[k] = oam[members[k] * 4 + 3];
+    std::sort(xs, xs + n);
+    const int step = 256 / n;
+    if (step * n != 256 || step < 8) continue;
+    bool even = true;
+    for (int k = 1; k < n && even; ++k) even = xs[k] - xs[k - 1] == step;
+    if (!even) continue;
+    for (int k = 0; k < n; ++k) used[members[k]] = true;
+
+    const uint8_t tile = oam[i * 4 + 1], attr = oam[i * 4 + 2];
+    if (attr & 0x20) continue;  // behind the background; leave it
+    const int top = oam[i * 4] + 1;
+    for (int row = 0; row < h; ++row) {
+      const int y = top + row;
+      if (y < 0 || y >= 240) continue;
+      uint8_t lo, hi;
+      ppu.sprite_row(tile, attr, row, lo, hi);
+      uint8_t* out = canvas + size_t(y) * canvas_w + margin;  // x = 0 at the picture's left
+      const bool clip = ppu.left_clipped(y);
+      // Every position of the chain from the far left to the far right.
+      for (int x0 = xs[0] - step * ((xs[0] + margin + 7) / step + 1); x0 < 256 + margin; x0 += step) {
+        for (int px = 0; px < 8; ++px) {
+          const int x = x0 + px;
+          // Only where the NES itself could not show it.
+          if (x >= 0 && x < 256 && !(clip && x < 8)) continue;
+          if (x < -margin || x >= 256 + margin) continue;
+          const int v = ((lo >> (7 - px)) & 1) | (((hi >> (7 - px)) & 1) << 1);
+          if (v) out[x] = ppu.sprite_color(attr, v);
+        }
+      }
+    }
+  }
+}
+
 void WideExtender::extend(const Ppu& ppu, uint8_t* canvas, int canvas_w) {
   const int margin = (canvas_w - 256) / 2;
   const bool scrolling = track_scroll(ppu);
@@ -271,6 +336,7 @@ void WideExtender::extend(const Ppu& ppu, uint8_t* canvas, int canvas_w) {
         for (int i = 0; i < 8; ++i) out[margin + i] = l[Ppu::kSide + i];
       for (int i = 0; i < margin; ++i) out[margin + 256 + i] = r[i];
     }
+    extend_sprite_chains(ppu, canvas, canvas_w, margin);
     return;
   }
 
@@ -291,15 +357,26 @@ void WideExtender::extend(const Ppu& ppu, uint8_t* canvas, int canvas_w) {
   }
 
   // 2. Identify each fully visible tile by its pixels.
+  const uint8_t* idx = ppu.background_index();
   for (Row& r : rows_) {
     for (int c = 0; c < kCols; ++c) {
       int x0 = c * 8 - r.fx;
       r.valid[c] = x0 >= (r.clipped ? 8 : 0) && x0 + 7 <= 255;
       if (!r.valid[c]) continue;
       uint64_t h = 1469598103934665603ull;
+      // Palette entries rather than colours, so fades and flashes don't make
+      // a tile look new (the crowd memory would be lost mid-fade).
       for (int i = 0; i < r.h; ++i)
-        for (int j = 0; j < 8; ++j) h = fnv(h, bg_[(r.y0 + i) * 256 + x0 + j]);
+        for (int j = 0; j < 8; ++j) h = fnv(h, idx[(r.y0 + i) * 256 + x0 + j]);
       r.id[c] = h;
+    }
+    const int ri = int(&r - rows_.data());
+    if (ri < 32) {
+      for (int c = 0; c < kCols; ++c) {
+        if (r.valid[c] && r.id[c] == last_id_[ri][c]) stable_[ri][c]++;
+        else stable_[ri][c] = 0;
+        last_id_[ri][c] = r.valid[c] ? r.id[c] : 0;
+      }
     }
 
     // 3. Find the row's horizontal period, counting only tiles with detail.
@@ -430,11 +507,20 @@ void WideExtender::extend(const Ppu& ppu, uint8_t* canvas, int canvas_w) {
       auto it = memory_[ri].find(row_sig_[ri]);
       if (it != memory_[ri].end()) {
         Memory& m = it->second;
-        if (row_stored_[ri] || !m.has_replace) {
+        // Posts stand still; the opponent never holds a frame for long. Only
+        // a reading whose edge tiles have all stayed put is trusted.
+        bool steady = true;
+        for (int c = 0; c < kCols; ++c)
+          if (r.replace[c] && r.valid[c] && stable_[ri][c] < kSteadyFrames) steady = false;
+        if (steady && (row_stored_[ri] || !m.has_replace)) {
           for (int c = 0; c < kCols; ++c) m.replace[c] = r.replace[c];
           m.has_replace = true;
-        } else {
+        }
+        if (m.has_replace) {
           for (int c = 0; c < kCols; ++c) r.replace[c] = m.replace[c];
+        } else if (!steady) {
+          for (int c = 0; c < kCols; ++c)
+            if (r.valid[c] && stable_[ri][c] < kSteadyFrames) r.replace[c] = false;
         }
       }
     }

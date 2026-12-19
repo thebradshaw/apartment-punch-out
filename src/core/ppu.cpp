@@ -134,6 +134,29 @@ void Ppu::render_sides(int line, uint16_t v0, uint8_t fine_x) {
   }
 }
 
+void Ppu::sprite_row(uint8_t tile, uint8_t attr, int row, uint8_t& lo, uint8_t& hi) const {
+  const int h = (ctrl_ & 0x20) ? 16 : 8;
+  if (attr & 0x80) row = h - 1 - row;
+  uint16_t base;
+  if (h == 16) {
+    base = uint16_t(((tile & 1) << 12) | ((tile & 0xFE) << 4));
+    if (row >= 8) { base += 16; row -= 8; }
+  } else {
+    base = uint16_t(((ctrl_ & 0x08) << 9) | (tile << 4));
+  }
+  lo = mapper_->ppu_peek(uint16_t(base + row));
+  hi = mapper_->ppu_peek(uint16_t(base + row + 8));
+  if (attr & 0x40) {  // mirror horizontally
+    auto rev = [](uint8_t b) {
+      b = uint8_t((b & 0xF0) >> 4 | (b & 0x0F) << 4);
+      b = uint8_t((b & 0xCC) >> 2 | (b & 0x33) << 2);
+      return uint8_t((b & 0xAA) >> 1 | (b & 0x55) << 1);
+    };
+    lo = rev(lo);
+    hi = rev(hi);
+  }
+}
+
 void Ppu::render_line(int line) {
   uint8_t bg[256 + 16];
   line_fx_[line] = fine_x_;
@@ -171,6 +194,7 @@ void Ppu::render_line(int line) {
   for (int x = 0; x < 256; ++x) {
     uint8_t b = show_bg && (x >= 8 || (mask_ & 0x02)) ? bg[x + fine_x_] : 0;
     bg_out[x] = pal_[(b & 3) ? b : 0] & ((mask_ & 1) ? 0x30 : 0x3F);
+    bg_index_[line * kWidth + x] = (b & 3) ? b : 0;
     uint8_t color = b;
     if (show_spr && (x >= 8 || (mask_ & 0x04))) {
       for (int i = 0; i < line_spr_count_; ++i) {
@@ -226,7 +250,10 @@ bool Ppu::tick() {
   const bool render = rendering(mask_);
 
   if (line_ < 240 || line_ == 261) {
-    if (line_ == 261 && dot_ == 1) status_ &= ~0xE0;
+    if (line_ == 261 && dot_ == 1) {
+      status_ &= ~0xE0;
+      for (int i = 0; i < 256; ++i) frame_oam_[i] = oam_[i];
+    }
     if (render) {
       if (line_ < 240 && dot_ == 256) {
         render_line(line_);
@@ -248,6 +275,7 @@ bool Ppu::tick() {
       for (int x = 0; x < 256; ++x) out[x] = c;
       uint8_t* bg_out = bg_frame_ + line_ * kWidth;
       for (int x = 0; x < 256; ++x) bg_out[x] = c;
+      for (int x = 0; x < 256; ++x) bg_index_[line_ * kWidth + x] = 0;
       left_clip_[line_] = false;
       line_fx_[line_] = 0;
       line_fy_[line_] = uint8_t(line_ & 7);

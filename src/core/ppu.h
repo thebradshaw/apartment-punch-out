@@ -28,6 +28,9 @@ class Ppu {
   const uint8_t* frame() const { return frame_; }
   // Same frame with sprites left out; used to extend the scene for widescreen.
   const uint8_t* background() const { return bg_frame_; }
+  // Background as palette entries (0-15) before colours are looked up, so a
+  // fade (which changes colours, not tiles) leaves it unchanged.
+  const uint8_t* background_index() const { return bg_index_; }
   // True when the leftmost 8 background pixels were hidden on this line.
   bool left_clipped(int line) const { return left_clip_[line]; }
   // Scroll fine offsets at the start of each line, to find the tile grid.
@@ -37,6 +40,17 @@ class Ppu {
   // Nametable bytes written by the game during the last frame. A new screen
   // being loaded writes hundreds.
   int frame_nt_writes() const { return last_nt_writes_; }
+  // Sprite table as it was at the start of the last frame, and helpers to
+  // draw sprites beyond the screen edges for widescreen.
+  const uint8_t* frame_oam() const { return frame_oam_; }
+  bool tall_sprites() const { return ctrl_ & 0x20; }
+  bool sprites_shown() const { return mask_ & 0x10; }
+  // Pattern bits (2 bits per pixel, left to right) of one sprite row, and
+  // the colour of a sprite pixel value.
+  void sprite_row(uint8_t tile, uint8_t attr, int row, uint8_t& lo, uint8_t& hi) const;
+  uint8_t sprite_color(uint8_t attr, int px) const {
+    return pal_[0x10 | ((attr & 3) << 2) | px] & ((mask_ & 1) ? 0x30 : 0x3F);
+  }
   // Horizontal scroll at the start of each line, 0-511 across the two
   // nametables side by side.
   uint16_t line_scroll_x(int line) const { return line_sx_[line]; }
@@ -97,6 +111,9 @@ class Ppu {
   uint8_t line_fy_[kHeight] = {};
   // Derived each frame, not saved.
   uint16_t line_sx_[kHeight] = {};
+  uint8_t bg_index_[kWidth * kHeight] = {};
+  // Sprites as they were when the frame was drawn.
+  uint8_t frame_oam_[256] = {};
   uint8_t side_l_[kHeight][kSide + 8] = {};
   int nt_writes_ = 0, last_nt_writes_ = 0;
   uint8_t side_r_[kHeight][kSide] = {};
