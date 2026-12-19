@@ -1,6 +1,7 @@
 // Headless runner: boots a ROM, runs N frames with optional scripted input,
 // prints a per-frame checksum and writes screenshots as PPM files.
-// Usage: apo_headless <rom> [frames=600] [shot_every=0] [out_prefix=shot] [audio.wav]
+// Usage: apo_headless <rom> [frames=600] [shot_every=0] [out_prefix=shot] [audio.wav] [state.apostate]
+// With a state file, the run starts from that moment and no buttons are pressed.
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -51,6 +52,7 @@ int main(int argc, char** argv) {
   std::string prefix = argc > 4 ? argv[4] : "shot";
   std::string wav = argc > 5 ? argv[5] : "";
   std::vector<float> pcm;
+  const bool from_state = argc > 6;
 
   Nes nes;
   std::string err;
@@ -58,9 +60,10 @@ int main(int argc, char** argv) {
   std::printf("ROM: %s (mapper %d, sha1 %s)\n", version_name(nes.cart().version), nes.cart().mapper,
               nes.cart().sha1.c_str());
 
+  if (from_state && !nes.load_file(argv[6], err)) { std::fprintf(stderr, "error: %s\n", err.c_str()); return 1; }
   for (int f = 1; f <= frames; ++f) {
     // Tap Start periodically to move through title and menus.
-    nes.set_buttons(0, (f % 120) < 6 ? kStart : 0);
+    nes.set_buttons(0, from_state ? 0 : ((f % 120) < 6 ? kStart : 0));
     nes.run_frame();
     nes.take_audio(pcm);
     if (nes.cpu().jammed) {

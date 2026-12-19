@@ -1,6 +1,8 @@
 #include "core/nes.h"
 
 #include <cstring>
+#include <fstream>
+#include <iterator>
 
 namespace apo {
 
@@ -99,6 +101,70 @@ void Nes::run_frame() {
     clock(c);
     if (int s = apu_->take_stall()) { cpu_->cycles += s; clock(s); }
   }
+}
+
+}  // namespace apo
+
+namespace apo {
+
+namespace {
+constexpr char kStateMagic[4] = {'A', 'P', 'O', 'S'};
+constexpr uint32_t kStateVersion = 1;
+}  // namespace
+
+bool Nes::save_file(const std::string& path, std::string& err) {
+  Archive a(false);
+  char magic[4] = {kStateMagic[0], kStateMagic[1], kStateMagic[2], kStateMagic[3]};
+  a.bytes(magic, 4);
+  uint32_t version = kStateVersion;
+  a.io(version);
+  char sha[40];
+  std::memcpy(sha, cart_.sha1.data(), 40);
+  a.bytes(sha, 40);
+  cpu_->serialize(a);
+  ppu_->serialize(a);
+  apu_->serialize(a);
+  mapper_->serialize(a);
+  a.io(ram_); a.io(pad_state_); a.io(pad_shift_); a.io(strobe_); a.io(dma_stall_);
+  std::ofstream f(path, std::ios::binary);
+  if (!f) { err = "Cannot write " + path; return false; }
+  f.write(reinterpret_cast<const char*>(a.data().data()), std::streamsize(a.data().size()));
+  return bool(f);
+}
+
+bool Nes::load_file(const std::string& path, std::string& err) {
+  std::ifstream f(path, std::ios::binary);
+  if (!f) { err = "Cannot open " + path; return false; }
+  std::vector<uint8_t> data((std::istreambuf_iterator<char>(f)), {});
+  try {
+    Archive a(data);
+    char magic[4];
+    a.bytes(magic, 4);
+    if (std::memcmp(magic, kStateMagic, 4) != 0) { err = "Not a save state"; return false; }
+    uint32_t version = 0;
+    a.io(version);
+    if (version != kStateVersion) { err = "Save state is from another version"; return false; }
+    char sha[40];
+    a.bytes(sha, 40);
+    if (std::string(sha, 40) != cart_.sha1) { err = "Save state is for a different ROM"; return false; }
+    // Load into copies first so a bad file leaves the running game untouched.
+    Snapshot backup;
+    save(backup);
+    try {
+      cpu_->serialize(a);
+      ppu_->serialize(a);
+      apu_->serialize(a);
+      mapper_->serialize(a);
+      a.io(ram_); a.io(pad_state_); a.io(pad_shift_); a.io(strobe_); a.io(dma_stall_);
+    } catch (...) {
+      load(backup);
+      throw;
+    }
+  } catch (const std::exception& e) {
+    err = e.what();
+    return false;
+  }
+  return true;
 }
 
 }  // namespace apo

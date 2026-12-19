@@ -39,12 +39,13 @@ void WideExtender::compute_modes(Row& r) {
         if (counts[r.id[c]] == best_n) { best = r.id[c]; best_col = c; break; }
       }
       // An irregular row on a screen without a diagonal repeat (the crowd):
-      // every tile differs, so take the one nearest the middle rather than
-      // the edge, which is where posts and stands sit.
+      // every tile differs. Take the one about a quarter of the way in, away
+      // from both the posts at the edge and the opponent in the middle.
       if (best_n == 1 && !lat_v_ && n) {
+        const int target = side == 0 ? 6 : kCols - 1 - 6;
         int bestd = 1 << 30;
         for (int c : cols) {
-          int d = std::abs(c * 2 + 1 - kCols);
+          int d = std::abs(c - target);
           if (d < bestd) { bestd = d; best_col = c; best = r.id[c]; }
         }
       }
@@ -113,7 +114,29 @@ void WideExtender::resolve(int ri, int c, int& out_r, int& out_c) const {
     }
   }
 
-  // No pattern: repeat the outermost visible tile.
+  // No pattern. Look near the edge for a tile that repeats beside itself
+  // (a wall texture), not a one-off like the edge of a score box.
+  for (int k = 0; k < 8; ++k) {
+    int cc = dir > 0 ? k : kCols - 1 - k;
+    if (!r.valid[cc]) continue;
+    for (int d = 1; d <= 2; ++d) {
+      int o = cc + dir * d;
+      if (o >= 0 && o < kCols && r.valid[o] && r.id[o] == r.id[cc]) { out_c = cc; return; }
+    }
+  }
+  // Otherwise take the texture from the nearest clean row of one repeating
+  // tile above or below (the wall above the score boxes).
+  for (int k = 1; k < int(rows_.size()); ++k) {
+    for (int sgn : {-1, 1}) {
+      int rr = ri + sgn * k;
+      if (rr < 0 || rr >= int(rows_.size())) continue;
+      const Row& o = rows_[rr];
+      if (o.period != 1 || !o.clean || o.h != r.h) continue;
+      int c2 = dir > 0 ? o.mode_left[0] : o.mode_right[0];
+      if (c2 >= 0) { out_r = rr; out_c = c2; return; }
+    }
+  }
+  // Last resort: repeat the outermost visible tile.
   if (dir > 0) { for (int cc = 0; cc < kCols; ++cc) if (r.valid[cc]) { out_c = cc; return; } }
   else { for (int cc = kCols - 1; cc >= 0; --cc) if (r.valid[cc]) { out_c = cc; return; } }
   out_c = -1;
@@ -135,13 +158,21 @@ void WideExtender::apply_memory(int ri, Row& r) {
   auto it = mem.find(sig);
   const bool fresh_ok = r.period > 0;
   if (fresh_ok) {
-    // Keep the first clear reading, but switch to a smaller period that
-    // divides it (8 -> 4), which is the more basic repeat.
-    bool store = it == mem.end() || it->second.period == 0 ||
-                 (r.period < it->second.period && it->second.period % r.period == 0);
+    // How well this frame's reading is supported: tiles matching the chosen
+    // tile for their position. The opponent or a knocked-down body covering
+    // the crowd lowers it, so a poor reading never replaces a good one.
+    int score = 0;
+    for (int c = 0; c < kCols; ++c)
+      if (r.valid[c] && (r.id[c] == r.mode_id_l[c % r.period] || r.id[c] == r.mode_id_r[c % r.period])) score++;
+    // A longer repeat always "matches" more tiles, so it pays for its length;
+    // otherwise a 16-tile reading would beat the true 4-tile one.
+    score -= 2 * r.period;
+    bool store = it == mem.end() || it->second.period == 0 || score > it->second.score ||
+                 (r.period < it->second.period && it->second.period % r.period == 0 && score * 4 >= it->second.score * 3);
     if (store) {
       Memory m;
       m.period = r.period;
+      m.score = score;
       for (int ph = 0; ph < r.period; ++ph) { m.id_l[ph] = r.mode_id_l[ph]; m.id_r[ph] = r.mode_id_r[ph]; }
       it = mem.insert_or_assign(sig, m).first;
     }
@@ -314,10 +345,21 @@ void WideExtender::extend(const Ppu& ppu, uint8_t* canvas, int canvas_w) {
     if (!replace_edges || !r.period) continue;
     bool band = r.period >= 2;
     if (!band) {
-      for (int d = 1; d <= 2 && !band; ++d)
+      for (int d = 1; d <= 3 && !band; ++d)
         if (int(ri) - d >= 0 && rows_[ri - d].period >= 2) band = true;
     }
     if (!band) continue;
+    if (r.period == 1) {
+      // Under the band the outer columns are where the posts stood; their
+      // turnbuckle sprites can poke out onto the mat, so clear them too.
+      for (int side = 0; side < 2; ++side) {
+        int marked = 0;
+        for (int k = 0; k < kCols && marked < 2; ++k) {
+          int c = side == 0 ? k : kCols - 1 - k;
+          if (r.valid[c]) { r.replace[c] = true; marked++; }
+        }
+      }
+    }
     const int kMaxRun = 6;
     for (int side = 0; side < 2; ++side) {
       int run = 0;
@@ -329,10 +371,20 @@ void WideExtender::extend(const Ppu& ppu, uint8_t* canvas, int canvas_w) {
         run++;
       }
     }
+    // A column only partly on screen (when the picture is scrolled by a few
+    // pixels) goes with its neighbour, so no sliver of a post is left.
+    for (int side = 0; side < 2; ++side) {
+      int outer = -1;
+      for (int k = 0; k < kCols; ++k) {
+        int c = side == 0 ? k : kCols - 1 - k;
+        if (r.valid[c]) { outer = c; break; }
+      }
+      if (outer < 0 || !r.replace[outer]) continue;
+      for (int c = side == 0 ? 0 : outer + 1; side == 0 ? c < outer : c < kCols; ++c) r.replace[c] = true;
+    }
   }
 
   // Redraw replaced tiles inside the original picture, keeping sprites.
-  const uint8_t* frame = ppu.frame();
   for (int y = 0; y < 240; ++y) {
     const Row& r = rows_[row_of_line_[y]];
     const int line = y - r.y0;
@@ -347,7 +399,9 @@ void WideExtender::extend(const Ppu& ppu, uint8_t* canvas, int canvas_w) {
       for (int px = 0; px < 8; ++px) {
         int x = c * 8 - r.fx + px;
         if (x < 0 || x > 255) continue;
-        if (frame[y * 256 + x] != bg_[y * 256 + x]) continue;  // sprite pixel stays
+        // Sprites in these edge tiles are pieces of the ring posts (the
+        // turnbuckles), so they go with the posts. Fighters and the referee
+        // never stand in the outer columns of the crowd band.
         canvas[size_t(y) * canvas_w + margin + x] = bg_[(s.y0 + line % s.h) * 256 + sc * 8 - s.fx + px];
       }
     }

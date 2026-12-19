@@ -1,6 +1,7 @@
 // Checks that save/load reproduces the machine exactly, which run-ahead
 // depends on. Usage: apo_state_test <rom>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 #include "core/nes.h"
@@ -29,6 +30,16 @@ int main(int argc, char** argv) {
       nes.run_frame();
     }
   }
-  std::printf("save/load OK\n");
+  // File round trip: save, run 120 frames, load, run again; pictures must match.
+  const char* path = "apo_state_test.apostate";
+  if (!nes.save_file(path, err)) { std::printf("save_file failed: %s\n", err.c_str()); return 1; }
+  for (int f = 0; f < 120; ++f) { nes.set_buttons(0, uint8_t(f * 13)); nes.run_frame(); }
+  std::memcpy(a, nes.ppu().frame(), sizeof a);
+  if (!nes.load_file(path, err)) { std::printf("load_file failed: %s\n", err.c_str()); return 1; }
+  for (int f = 0; f < 120; ++f) { nes.set_buttons(0, uint8_t(f * 13)); nes.run_frame(); }
+  std::memcpy(b, nes.ppu().frame(), sizeof b);
+  std::remove(path);
+  if (std::memcmp(a, b, sizeof a) != 0) { std::printf("MISMATCH after state file load\n"); return 1; }
+  std::printf("save/load OK (memory and file)\n");
   return 0;
 }

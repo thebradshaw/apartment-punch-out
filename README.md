@@ -43,7 +43,9 @@ Settings are saved between runs. Esc in game returns to the launcher.
 | Select | Right Shift | Back |
 | D-pad | Arrows or WASD | D-pad or left stick |
 
-F11 toggles fullscreen.
+F11 toggles fullscreen. F5 saves a state file of the exact moment (to send
+with bug reports) and F8 loads the last one. On Windows the files are in
+`%APPDATA%\ApartmentPunchOut\ApartmentPunchOut\states`.
 
 `apo_headless <rom> [frames] [shot_every] [prefix]` runs the game without a
 window and writes screenshots, for automated testing.

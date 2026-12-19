@@ -1,6 +1,8 @@
 #pragma once
 #include <cstdint>
 
+#include "core/archive.h"
+
 namespace apo {
 
 class Bus {
@@ -27,6 +29,11 @@ class Cpu6502 {
   uint64_t cycles = 0;
   bool jammed = false;
   uint8_t last_opcode = 0;
+
+  void serialize(Archive& a) {
+    a.io(pc); a.io(this->a); a.io(x); a.io(y); a.io(sp); a.io(p);
+    a.io(cycles); a.io(jammed); a.io(last_opcode); a.io(nmi_pending_);
+  }
 
  private:
   enum : uint8_t { C = 1, Z = 2, I = 4, D = 8, B = 16, U = 32, V = 64, N = 128 };

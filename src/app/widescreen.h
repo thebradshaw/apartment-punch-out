@@ -55,6 +55,7 @@ class WideExtender {
   // used, so the sides don't flicker back to the posts.
   struct Memory {
     int period = 0;
+    int score = 0;  // how many on-screen tiles agreed with this reading
     uint64_t id_l[16] = {}, id_r[16] = {};
   };
   std::unordered_map<uint64_t, Memory> memory_[32];

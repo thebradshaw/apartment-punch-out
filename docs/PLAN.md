@@ -28,6 +28,9 @@ Agreed 2026-12-17.
 - [x] Widescreen v3: per-side most-common tiles, diagonal repeat from clean rows, crowd band replaces posts and side stands
 - [x] Overscan hidden by default (top and bottom 8 lines, as on a TV)
 - [x] Launcher works fully with controller (stick or D-pad) and mouse; live controller report rate
+- [x] Widescreen v4: scored row memory, crowd chosen away from opponent and posts, post sprites cleared, wall texture for score-box rows
+- [x] Save state files (F5 / F8) for exact bug reports
+- [ ] Training scene: render the scrolling skyline across the full width from a look-ahead copy of the game
 - [ ] Referee walks in from the widescreen edge (needs the referee's code mapped by the recompiler)
 - [ ] Widescreen refinement per screen, from playtesting
 

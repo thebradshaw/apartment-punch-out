@@ -3,6 +3,8 @@
 #include <functional>
 #include <vector>
 
+#include "core/archive.h"
+
 namespace apo {
 
 // NES audio processing unit (2A03): two pulse channels, triangle, noise and
@@ -22,6 +24,25 @@ class Apu {
   // Extra CPU cycles stolen by sample fetches since the last call.
   void discard_samples() { samples_.clear(); }
   int take_stall() { int s = stall_; stall_ = 0; return s; }
+
+  void serialize(Archive& a) {
+    auto env = [&](Envelope& e) { a.io(e.start); a.io(e.loop); a.io(e.constant); a.io(e.period); a.io(e.divider); a.io(e.decay); };
+    for (Pulse* p : {&p1_, &p2_}) {
+      a.io(p->enabled); a.io(p->duty); a.io(p->seq); a.io(p->length); a.io(p->timer); a.io(p->period);
+      env(p->env);
+      a.io(p->sweep_en); a.io(p->sweep_neg); a.io(p->sweep_reload);
+      a.io(p->sweep_period); a.io(p->sweep_shift); a.io(p->sweep_div); a.io(p->ones_complement);
+    }
+    a.io(tri_.enabled); a.io(tri_.control); a.io(tri_.reload); a.io(tri_.linear); a.io(tri_.linear_load);
+    a.io(tri_.length); a.io(tri_.seq); a.io(tri_.timer); a.io(tri_.period);
+    a.io(noise_.enabled); a.io(noise_.mode); a.io(noise_.length); a.io(noise_.timer); a.io(noise_.period);
+    a.io(noise_.shift); env(noise_.env);
+    a.io(dmc_.enabled); a.io(dmc_.irq_en); a.io(dmc_.loop); a.io(dmc_.rate); a.io(dmc_.timer); a.io(dmc_.level);
+    a.io(dmc_.start); a.io(dmc_.len); a.io(dmc_.addr); a.io(dmc_.remaining); a.io(dmc_.shift); a.io(dmc_.bits);
+    a.io(dmc_.silence); a.io(dmc_.has_buf); a.io(dmc_.buf);
+    a.io(five_step_); a.io(irq_inhibit_); a.io(frame_irq_); a.io(dmc_irq_); a.io(frame_cycle_); a.io(odd_);
+    a.io(stall_);
+  }
 
  private:
   struct Envelope {

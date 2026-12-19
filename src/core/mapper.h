@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 
+#include "core/archive.h"
 #include "core/cart.h"
 
 namespace apo {
@@ -21,6 +22,10 @@ class LatchMapper {
   uint8_t ppu_peek(uint16_t addr) const;
 
   bool vertical_mirroring() const { return vertical_; }
+
+  void serialize(Archive& a) {
+    a.io(prg_bank_); a.io(chr_); a.io(latch_); a.io(vertical_); a.io(prg_ram_);
+  }
 
  private:
   Cartridge* cart_;

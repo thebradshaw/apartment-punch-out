@@ -36,6 +36,8 @@ class Nes : public Bus {
   void write(uint16_t addr, uint8_t v) override;
 
   const uint8_t* ram() const { return ram_; }
+  // Test tools only: change work RAM directly.
+  void poke(uint16_t addr, uint8_t v) { ram_[addr & 0x7FF] = v; }
 
   // Whole-machine snapshot, used by run-ahead (and later by netplay).
   struct Snapshot {
@@ -50,6 +52,11 @@ class Nes : public Bus {
   };
   void save(Snapshot& s) const;
   void load(const Snapshot& s);
+
+  // Save state files. The file records which ROM it came from and is
+  // refused for any other. Returns false and fills err on failure.
+  bool save_file(const std::string& path, std::string& err);
+  bool load_file(const std::string& path, std::string& err);
 
   // Audio produced since the last call, mono float at the chosen rate.
   void set_sample_rate(double rate) { apu_->set_sample_rate(rate); }

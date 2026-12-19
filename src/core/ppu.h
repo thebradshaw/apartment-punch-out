@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 
+#include "core/archive.h"
 #include "core/mapper.h"
 
 namespace apo {
@@ -33,6 +34,16 @@ class Ppu {
   uint8_t line_fine_x(int line) const { return line_fx_[line]; }
   uint8_t line_fine_y(int line) const { return line_fy_[line]; }
   uint64_t frame_count() const { return frame_count_; }
+
+  void serialize(Archive& a) {
+    a.io(ctrl_); a.io(mask_); a.io(status_); a.io(oam_addr_); a.io(v_); a.io(t_);
+    a.io(fine_x_); a.io(w_); a.io(read_buf_); a.io(open_bus_);
+    a.io(nt_); a.io(pal_); a.io(oam_);
+    a.io(dot_); a.io(line_); a.io(odd_); a.io(frame_done_); a.io(frame_count_); a.io(nmi_line_);
+    for (auto& s : line_spr_) { a.io(s.x); a.io(s.attr); a.io(s.lo); a.io(s.hi); a.io(s.zero); }
+    a.io(line_spr_count_);
+    a.io(frame_); a.io(bg_frame_); a.io(left_clip_); a.io(line_fx_); a.io(line_fy_);
+  }
 
  private:
   uint8_t vram_read(uint16_t addr);

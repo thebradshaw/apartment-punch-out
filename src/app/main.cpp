@@ -10,6 +10,7 @@
 #include <SDL3/SDL_main.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -98,6 +99,41 @@ class Game {
     return true;
   }
 
+  // F5 / F8: save state files, mainly so testers can send an exact moment.
+  std::string states_dir() const {
+    char* base = SDL_GetPrefPath("ApartmentPunchOut", "ApartmentPunchOut");
+    std::string dir = std::string(base ? base : "") + "states";
+    SDL_free(base);
+    SDL_CreateDirectory(dir.c_str());
+    return dir;
+  }
+  void save_state() {
+    SDL_Time now = 0;
+    SDL_GetCurrentTime(&now);
+    SDL_DateTime dt{};
+    SDL_TimeToDateTime(now, &dt, true);
+    char name[96];
+    std::snprintf(name, sizeof name, "/state-%04d%02d%02d-%02d%02d%02d.apostate", dt.year, dt.month, dt.day,
+                  dt.hour, dt.minute, dt.second);
+    std::string path = states_dir() + name;
+    std::string err;
+    if (nes_.save_file(path, err)) {
+      last_state_ = path;
+      flash_title("State saved: " + path);
+    } else {
+      flash_title("Save failed: " + err);
+    }
+  }
+  void load_state() {
+    if (last_state_.empty()) { flash_title("No state saved yet this session (F5 saves)"); return; }
+    std::string err;
+    flash_title(nes_.load_file(last_state_, err) ? "State loaded" : "Load failed: " + err);
+  }
+  void flash_title(const std::string& t) {
+    SDL_SetWindowTitle(win_, t.c_str());
+    title_reset_ms_ = SDL_GetTicks() + 4000;
+  }
+
   void stop() {
     if (audio_) SDL_DestroyAudioStream(audio_);
     audio_ = nullptr;
@@ -120,6 +156,11 @@ class Game {
       now = SDL_GetPerformanceCounter();
     }
 
+    if (title_reset_ms_ && SDL_GetTicks() > title_reset_ms_) {
+      title_reset_ms_ = 0;
+      std::string title = std::string("Apartment Punch-Out - ") + version_name(nes_.cart().version);
+      SDL_SetWindowTitle(win_, title.c_str());
+    }
     if (now >= next_) {
       next_ += period;
       if (now > next_ + period * 6) next_ = now + period;  // resync after a stall
@@ -215,6 +256,12 @@ class Game {
   double smoothed_queue_ = 0;
   std::vector<float> pcm_;
   uint64_t next_ = 0;
+  std::string last_state_;
+  uint64_t title_reset_ms_ = 0;
+
+ public:
+  // Loads a state file given on the command line (for testing).
+  bool load_state_file(const std::string& path, std::string& err) { return nes_.load_file(path, err); }
 };
 
 }  // namespace
@@ -271,6 +318,8 @@ int main(int argc, char** argv) {
       if (in_game) {
         bool back = (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_ESCAPE) ||
                     (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && e.gbutton.button == SDL_GAMEPAD_BUTTON_GUIDE);
+        if (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_F5) game.save_state();
+        if (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_F8) game.load_state();
         if (back) {
           game.stop();
           in_game = false;
