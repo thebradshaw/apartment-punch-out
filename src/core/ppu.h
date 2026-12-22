@@ -54,6 +54,15 @@ class Ppu {
   // Horizontal scroll at the start of each line, 0-511 across the two
   // nametables side by side.
   uint16_t line_scroll_x(int line) const { return line_sx_[line]; }
+  // Vertical position in the nametable of each line (0-239).
+  uint8_t line_scroll_y(int line) const { return line_sy_[line]; }
+  // Tile number at a column (0-63 across both nametables) and row (0-29).
+  uint8_t tile_at(int col, int row) const { return nt_[nt_index(uint16_t(0x2000 | ((col & 32) << 5) | (row << 5) | (col & 31)))]; }
+  // Which sprite drew each pixel of the frame: 0 = none, otherwise its
+  // number in the sprite table plus one.
+  const uint8_t* sprite_owner() const { return spr_owner_; }
+  // Sprite pixels cut off by the right edge (x = 256 to 263), 0xFF = none.
+  const uint8_t* sprite_overhang(int line) const { return spr_over_[line]; }
   // Background straight from the nametables just beyond the left and right
   // edges of each line (kSide pixels each), for widescreen. Columns the game
   // has not written yet hold whatever was there before. The left buffer runs
@@ -100,7 +109,7 @@ class Ppu {
   bool nmi_line_ = false;
 
   // Sprites prepared for the current line.
-  struct LineSprite { uint8_t x, attr, lo, hi; bool zero; };
+  struct LineSprite { uint8_t x, attr, lo, hi; bool zero; uint8_t owner; };
   LineSprite line_spr_[8] = {};
   int line_spr_count_ = 0;
 
@@ -111,7 +120,10 @@ class Ppu {
   uint8_t line_fy_[kHeight] = {};
   // Derived each frame, not saved.
   uint16_t line_sx_[kHeight] = {};
+  uint8_t line_sy_[kHeight] = {};
   uint8_t bg_index_[kWidth * kHeight] = {};
+  uint8_t spr_owner_[kWidth * kHeight] = {};
+  uint8_t spr_over_[kHeight][8] = {};
   // Sprites as they were when the frame was drawn.
   uint8_t frame_oam_[256] = {};
   uint8_t side_l_[kHeight][kSide + 8] = {};

@@ -50,6 +50,10 @@ bool load_cartridge(const std::string& path, Cartridge& out, std::string& err) {
   for (const auto& k : kKnown)
     if (out.sha1 == k.sha1) out.version = k.version;
 
+  // Dumps of the Gold cartridge are often labelled mapper 10 (MMC4), but the
+  // board has an MMC2: its reset vector is only code under MMC2 banking.
+  if (out.version == GameVersion::GoldEdition) out.mapper = 9;
+
   if (out.mapper != 9 && out.mapper != 10) {
     err = "Unsupported mapper " + std::to_string(out.mapper) + " (expected MMC2 or MMC4)";
     return false;

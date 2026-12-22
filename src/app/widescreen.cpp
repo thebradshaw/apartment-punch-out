@@ -11,12 +11,6 @@ namespace {
 uint64_t fnv(uint64_t h, uint8_t b) { return (h ^ b) * 1099511628211ull; }
 }
 
-bool WideExtender::consistent(const Row& r, int c, bool left_side) const {
-  if (!r.valid[c]) return false;
-  if (!r.period) return true;
-  return r.id[c] == (left_side ? r.mode_id_l : r.mode_id_r)[c % r.period];
-}
-
 void WideExtender::compute_modes(Row& r) {
   const int p = r.period;
   if (!p) return;
@@ -155,68 +149,6 @@ void WideExtender::resolve(int ri, int c, int& out_r, int& out_c) const {
   out_c = -1;
 }
 
-void WideExtender::apply_memory(int ri, Row& r) {
-  if (ri >= 32) return;
-  // Signature: the two outermost visible tiles on each side, plus geometry.
-  uint64_t sig = 1469598103934665603ull;
-  auto mix = [&](uint64_t v) { sig = (sig ^ v) * 1099511628211ull; };
-  mix(uint64_t(r.h) | (uint64_t(r.fx) << 8));
-  int seen = 0;
-  for (int c = 0; c < kCols && seen < 2; ++c) if (r.valid[c]) { mix(r.id[c]); seen++; }
-  seen = 0;
-  for (int c = kCols - 1; c >= 0 && seen < 2; --c) if (r.valid[c]) { mix(r.id[c]); seen++; }
-
-  auto& mem = memory_[ri];
-  if (mem.size() > 64) mem.clear();
-  row_sig_[ri] = sig;
-  row_stored_[ri] = false;
-  auto it = mem.find(sig);
-  const bool fresh_ok = r.period > 0;
-  if (fresh_ok) {
-    // How well this frame's reading is supported: tiles matching the chosen
-    // tile for their position. The opponent or a knocked-down body covering
-    // the crowd lowers it, so a poor reading never replaces a good one.
-    int score = 0;
-    for (int c = 0; c < kCols; ++c)
-      if (r.valid[c] && (r.id[c] == r.mode_id_l[c % r.period] || r.id[c] == r.mode_id_r[c % r.period])) score++;
-    // A longer repeat always "matches" more tiles, so it pays for its length;
-    // otherwise a 16-tile reading would beat the true 4-tile one.
-    score -= 2 * r.period;
-    bool store = it == mem.end() || it->second.period == 0 || score > it->second.score ||
-                 (r.period < it->second.period && it->second.period % r.period == 0 && score * 4 >= it->second.score * 3);
-    if (store) {
-      Memory m;
-      m.period = r.period;
-      m.score = score;
-      for (int ph = 0; ph < r.period; ++ph) { m.id_l[ph] = r.mode_id_l[ph]; m.id_r[ph] = r.mode_id_r[ph]; }
-      it = mem.insert_or_assign(sig, m).first;
-      row_stored_[ri] = true;
-    }
-  }
-  if (it == mem.end() || it->second.period == 0) return;
-
-  // Use the remembered pattern, finding where its tiles are on screen now.
-  const Memory& m = it->second;
-  const int fresh_period = r.period;
-  int fresh_l[16], fresh_r[16];
-  for (int ph = 0; ph < 16; ++ph) { fresh_l[ph] = r.mode_left[ph]; fresh_r[ph] = r.mode_right[ph]; }
-  r.period = m.period;
-  for (int ph = 0; ph < m.period; ++ph) {
-    r.mode_id_l[ph] = m.id_l[ph];
-    r.mode_id_r[ph] = m.id_r[ph];
-    r.mode_left[ph] = r.mode_right[ph] = -1;
-    for (int c = ph; c < kCols; c += m.period)
-      if (r.valid[c] && r.id[c] == m.id_l[ph]) { r.mode_left[ph] = c; break; }
-    for (int c = ph + ((kCols - 1 - ph) / m.period) * m.period; c >= 0; c -= m.period)
-      if (r.valid[c] && r.id[c] == m.id_r[ph]) { r.mode_right[ph] = c; break; }
-    // Tiles recoloured (a crowd flash): fall back to this frame's reading.
-    if (fresh_period == m.period) {
-      if (r.mode_left[ph] < 0) r.mode_left[ph] = fresh_l[ph];
-      if (r.mode_right[ph] < 0) r.mode_right[ph] = fresh_r[ph];
-    }
-  }
-}
-
 void WideExtender::find_lattice() {
   lat_v_ = lat_s_ = 0;
   int best = 0;
@@ -264,7 +196,9 @@ bool WideExtender::track_scroll(const Ppu& ppu) {
   const int major = std::max(ahead, back), minor = std::min(ahead, back);
   if (minor * 4 > major || bands < 5) scroll_frames_ = 0;
   else if (major >= 8) scroll_frames_++;
-  if (scroll_frames_ >= 3) scroll_scene_ = true;
+  // Eight or more layers at once only happens in that scene, so it counts
+  // from its very first frame.
+  if (scroll_frames_ >= 3 || bands >= 8) scroll_scene_ = true;
   return scroll_scene_;
 }
 
@@ -326,6 +260,8 @@ void WideExtender::extend(const Ppu& ppu, uint8_t* canvas, int canvas_w) {
   if (margin <= 0) return;
   bg_ = ppu.background();
 
+  if (ring_.draw(ppu, canvas, canvas_w)) return;
+
   if (scrolling && margin <= Ppu::kSide) {
     for (int y = 0; y < 240; ++y) {
       uint8_t* out = canvas + size_t(y) * canvas_w;
@@ -365,18 +301,10 @@ void WideExtender::extend(const Ppu& ppu, uint8_t* canvas, int canvas_w) {
       if (!r.valid[c]) continue;
       uint64_t h = 1469598103934665603ull;
       // Palette entries rather than colours, so fades and flashes don't make
-      // a tile look new (the crowd memory would be lost mid-fade).
+      // a tile look new.
       for (int i = 0; i < r.h; ++i)
         for (int j = 0; j < 8; ++j) h = fnv(h, idx[(r.y0 + i) * 256 + x0 + j]);
       r.id[c] = h;
-    }
-    const int ri = int(&r - rows_.data());
-    if (ri < 32) {
-      for (int c = 0; c < kCols; ++c) {
-        if (r.valid[c] && r.id[c] == last_id_[ri][c]) stable_[ri][c]++;
-        else stable_[ri][c] = 0;
-        last_id_[ri][c] = r.valid[c] ? r.id[c] : 0;
-      }
     }
 
     // 3. Find the row's horizontal period, counting only tiles with detail.
@@ -452,115 +380,6 @@ void WideExtender::extend(const Ppu& ppu, uint8_t* canvas, int canvas_w) {
 
   find_lattice();
   for (Row& r : rows_) compute_modes(r);
-  for (size_t ri = 0; ri < rows_.size(); ++ri) apply_memory(int(ri), rows_[ri]);
-
-  // In patterned bands, replace the odd tiles at the very edges of the
-  // original picture (ring posts, side stands) with the band's own tiles.
-  // Rows just under a band (the ring's corner lines on the floor) too.
-  for (size_t ri = 0; ri < rows_.size(); ++ri) {
-    Row& r = rows_[ri];
-    for (int c = 0; c < kCols; ++c) r.replace[c] = false;
-    if (!replace_edges || !r.period) continue;
-    bool band = r.period >= 2;
-    if (!band) {
-      for (int d = 1; d <= 3 && !band; ++d)
-        if (int(ri) - d >= 0 && rows_[ri - d].period >= 2) band = true;
-    }
-    if (!band) continue;
-    bool under[kCols] = {};
-    if (r.period == 1) {
-      // Under the band the outer columns are where the posts stood; their
-      // turnbuckle sprites can poke out onto the mat, so clear them too.
-      // The mat is one plain tile, so this is always safe, whatever the
-      // memory below decides.
-      for (int side = 0; side < 2; ++side) {
-        int marked = 0;
-        for (int k = 0; k < kCols && marked < 2; ++k) {
-          int c = side == 0 ? k : kCols - 1 - k;
-          under[c] = true;
-          if (r.valid[c]) { r.replace[c] = true; marked++; }
-        }
-      }
-    }
-    const int kMaxRun = 4;  // the posts are at most 4 tiles wide
-    for (int side = 0; side < 2; ++side) {
-      int run = 0;
-      for (int k = 0; k < kCols && run < kMaxRun; ++k) {
-        int c = side == 0 ? k : kCols - 1 - k;
-        if (!r.valid[c]) continue;
-        if (consistent(r, c, side == 0)) break;
-        r.replace[c] = true;
-        run++;
-      }
-    }
-    // A column only partly on screen (when the picture is scrolled by a few
-    // pixels) goes with its neighbour, so no sliver of a post is left.
-    for (int side = 0; side < 2; ++side) {
-      int outer = -1;
-      for (int k = 0; k < kCols; ++k) {
-        int c = side == 0 ? k : kCols - 1 - k;
-        if (r.valid[c]) { outer = c; break; }
-      }
-      if (outer < 0 || !r.replace[outer]) continue;
-      for (int c = side == 0 ? 0 : outer + 1; side == 0 ? c < outer : c < kCols; ++c) r.replace[c] = true;
-    }
-    // The opponent is drawn with background tiles, so when he leans or
-    // celebrates towards a side his tiles look just like a post. Use the
-    // edge columns found in the row's best reading instead, when there is one.
-    if (ri < 32) {
-      auto it = memory_[ri].find(row_sig_[ri]);
-      if (it != memory_[ri].end()) {
-        Memory& m = it->second;
-        // Posts stand still; the opponent never holds a frame for long. Only
-        // a reading whose edge tiles have all stayed put is trusted.
-        bool steady = true;
-        for (int c = 0; c < kCols; ++c)
-          if (r.replace[c] && r.valid[c] && stable_[ri][c] < kSteadyFrames) steady = false;
-        if (steady && (row_stored_[ri] || !m.has_replace)) {
-          for (int c = 0; c < kCols; ++c) m.replace[c] = r.replace[c];
-          m.has_replace = true;
-        }
-        if (m.has_replace) {
-          for (int c = 0; c < kCols; ++c) r.replace[c] = m.replace[c];
-        } else if (!steady) {
-          for (int c = 0; c < kCols; ++c)
-            if (r.valid[c] && stable_[ri][c] < kSteadyFrames) r.replace[c] = false;
-        }
-      }
-    }
-    for (int c = 0; c < kCols; ++c) if (under[c]) r.replace[c] = true;
-  }
-
-  // Redraw replaced tiles inside the original picture, keeping sprites.
-  const uint8_t* frame = ppu.frame();
-  const uint8_t* oam = ppu.frame_oam();
-  const int marker_h = ppu.tall_sprites() ? 16 : 8;
-  auto in_marker = [&](int x, int y) {
-    const int top = oam[0] + 1, left = oam[3];
-    return y >= top && y < top + marker_h && x >= left && x < left + 8;
-  };
-  for (int y = 0; y < 240; ++y) {
-    const Row& r = rows_[row_of_line_[y]];
-    const int line = y - r.y0;
-    for (int c = 0; c < kCols; ++c) {
-      if (!r.replace[c]) continue;
-      int sr, sc;
-      const int ph = c % r.period;
-      sc = c < kCols / 2 ? r.mode_left[ph] : r.mode_right[ph];
-      sr = row_of_line_[y];
-      if (sc < 0) continue;
-      const Row& s = rows_[sr];
-      for (int px = 0; px < 8; ++px) {
-        int x = c * 8 - r.fx + px;
-        if (x < 0 || x > 255) continue;
-        // Keep sprites (the opponent is drawn with sprites and may lean over
-        // the posts), except sprite 0: the game parks it at the ring's edge
-        // as a timing marker, and it shows as a speck on the mat.
-        if (frame[y * 256 + x] != bg_[y * 256 + x] && !in_marker(x, y)) continue;
-        canvas[size_t(y) * canvas_w + margin + x] = bg_[(s.y0 + line % s.h) * 256 + sc * 8 - s.fx + px];
-      }
-    }
-  }
 
   // 4. Fill each extension pixel from the tile chosen for its position.
   for (int y = 0; y < 240; ++y) {

@@ -30,13 +30,16 @@ Agreed 2026-12-17.
 - [x] Launcher works fully with controller (stick or D-pad) and mouse; live controller report rate
 - [x] Widescreen v4: scored row memory, crowd chosen away from opponent and posts, post sprites cleared, wall texture for score-box rows
 - [x] Save state files (F5 / F8) for exact bug reports
-- [ ] Training scene: render the scrolling skyline across the full width from a look-ahead copy of the game
-- [ ] Referee walks in from the widescreen edge (needs the referee's code mapped by the recompiler)
+- [x] Training scene drawn across the full width from the game's own map
+- [x] Fights drawn from the ring's fixed tile layout instead of guessed patterns
+- [x] Referee walks in and out at the widescreen edges
 - [ ] Widescreen refinement per screen, from playtesting
 
 ## 3. Two-player co-op
-- Players swap after every win and every loss; one shared career
-- Local hot-seat first, then online on the same Cloudflare-style infrastructure
+- One shared career. Player modes: 1 player; 2 players swapping after every win
+  and loss; 2 players swapping only after a loss
+- [x] Local hot-seat with the three modes
+- [ ] Online, on the same Cloudflare-style infrastructure
   as the Excite Truck project
 
 ## 4. Later: 3D mode

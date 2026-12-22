@@ -11,7 +11,7 @@ these ROMs. The program checks which one you have when it loads it:
 |---|---|
 | Punch-Out!! featuring Mr. Dream (USA) | MMC2 |
 | Mike Tyson's Punch-Out!! (Rev 1) | MMC2 |
-| Punch-Out!! Gold Edition (Japan) | MMC4 |
+| Punch-Out!! Gold Edition (Japan) | MMC2 |
 
 ROM files are ignored by git (`*.nes`). Never commit them.
 
@@ -42,6 +42,16 @@ Settings are saved between runs. Esc in game returns to the launcher.
 | Start | Enter | Start |
 | Select | Right Shift | Back |
 | D-pad | Arrows or WASD | D-pad or left stick |
+
+The launcher's Players setting has three modes. Two players share one career:
+
+- 1 player
+- 2 players, swap after every win and loss
+- 2 players, swap only after a loss (the winner stays on)
+
+Player 1 has the first controller or the keyboard, player 2 the second
+controller. With only one controller, both players share it. Between fights a
+label in the corner shows whose turn it is.
 
 F11 toggles fullscreen. F5 saves a state file of the exact moment (to send
 with bug reports) and F8 loads the last one. On Windows the files are in

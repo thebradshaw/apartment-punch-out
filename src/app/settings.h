@@ -1,6 +1,7 @@
 #pragma once
 #include <string>
 
+#include "app/turns.h"
 #include "core/cart.h"
 
 namespace apo {
@@ -12,6 +13,8 @@ struct Settings {
   // One ROM path per supported version; the launcher picks between them.
   std::string rom_usa, rom_tyson, rom_gold;
   GameVersion game = GameVersion::MikeTysonRev1;
+
+  PlayerMode players = PlayerMode::Single;
 
   bool widescreen = true;
   PixelAspect aspect = PixelAspect::Tv;

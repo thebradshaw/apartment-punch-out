@@ -38,6 +38,7 @@ void Settings::load() {
     else if (k == "rom_tyson") rom_tyson = v;
     else if (k == "rom_gold") rom_gold = v;
     else if (k == "game") game = GameVersion(n);
+    else if (k == "players") players = PlayerMode(n < 0 || n > 2 ? 0 : n);
     else if (k == "widescreen") widescreen = n;
     else if (k == "aspect") aspect = PixelAspect(n & 1);
     else if (k == "filter") filter = Filter(n % 3);
@@ -55,7 +56,7 @@ void Settings::load() {
 void Settings::save() const {
   std::ofstream f(settings_path());
   f << "rom_usa=" << rom_usa << "\nrom_tyson=" << rom_tyson << "\nrom_gold=" << rom_gold
-    << "\ngame=" << int(game) << "\nwidescreen=" << widescreen << "\naspect=" << int(aspect)
+    << "\ngame=" << int(game) << "\nplayers=" << int(players) << "\nwidescreen=" << widescreen << "\naspect=" << int(aspect)
     << "\nfilter=" << int(filter) << "\nborder=" << border << "\nrun_ahead=" << run_ahead
     << "\nvsync=" << vsync << "\nfullscreen=" << fullscreen << "\npunch_xa=" << punch_xa
     << "\nfast_input=" << fast_input << "\ncrop_overscan=" << crop_overscan << "\n";

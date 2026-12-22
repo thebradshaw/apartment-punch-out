@@ -39,7 +39,9 @@ if(APO_BUILD_APP)
     FetchContent_MakeAvailable(SDL3)
   endif()
   add_executable(apartment_punch_out WIN32
-    src/app/main.cpp src/app/settings.cpp src/app/video.cpp src/app/widescreen.cpp src/app/launcher.cpp)
+    src/app/main.cpp src/app/settings.cpp src/app/video.cpp src/app/widescreen.cpp
+  src/app/ring.cpp
+  src/app/turns.cpp src/app/launcher.cpp)
   target_include_directories(apartment_punch_out PRIVATE src)
   if(WIN32)
     target_sources(apartment_punch_out PRIVATE assets/app.rc)  # exe icon
@@ -49,3 +51,6 @@ endif()
 
 add_executable(apo_state_test tests/state_test.cpp)
 target_link_libraries(apo_state_test PRIVATE apo_core)
+
+add_executable(apo_turns_test tests/turns_test.cpp src/app/turns.cpp)
+target_include_directories(apo_turns_test PRIVATE src)

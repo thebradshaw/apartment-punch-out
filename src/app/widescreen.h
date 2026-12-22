@@ -3,6 +3,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "app/ring.h"
 #include "core/ppu.h"
 
 namespace apo {
@@ -17,17 +18,13 @@ namespace apo {
 //  3. Rows with no pattern at all repeat their outermost tile.
 // For each position in a repeat, the most common tile is used, so something
 // unique in the middle (a portrait, a referee) is never copied outwards.
-// In patterned bands (the crowd and ropes), odd tiles at the very edges of
-// the original picture (ring posts, side stands) are replaced by the band.
 // Sprites are never copied, and stay drawn on top.
+// Fights don't use any of this: the ring has a fixed layout (see ring.h).
 class WideExtender {
  public:
   // Writes the extension into canvas (canvas_w x 240), leaving the middle
   // 256 columns alone.
   void extend(const Ppu& ppu, uint8_t* canvas, int canvas_w);
-
-  // Lets screens with fixed content opt out of edge replacement later.
-  bool replace_edges = true;
 
  private:
   static constexpr int kCols = 33;
@@ -44,33 +41,9 @@ class WideExtender {
     // that edge wins, so the extension continues what is at the edge.
     uint64_t mode_id_l[16] = {}, mode_id_r[16] = {};
     int mode_left[16] = {}, mode_right[16] = {};
-    bool replace[kCols] = {};
   };
   void compute_modes(Row& r);
-  void apply_memory(int ri, Row& r);
 
-  // What each row looked like when its pattern was last read clearly, keyed
-  // by the tiles at its outer edges (which stay put while the scene does).
-  // When the opponent or a punch covers the band, the remembered pattern is
-  // used, so the sides don't flicker back to the posts.
-  struct Memory {
-    int period = 0;
-    int score = 0;  // how many on-screen tiles agreed with this reading
-    uint64_t id_l[16] = {}, id_r[16] = {};
-    // Edge tiles that were replaced in that reading (the posts). Kept with
-    // it, so an opponent leaning towards the side is never painted over.
-    bool has_replace = false;
-    bool replace[kCols] = {};
-  };
-  uint64_t row_sig_[32] = {};
-  // How many frames each tile has stayed the same.
-  static constexpr int kSteadyFrames = 20;
-  uint64_t last_id_[32][kCols] = {};
-  int stable_[32][kCols] = {};
-  bool row_stored_[32] = {};
-  std::unordered_map<uint64_t, Memory> memory_[32];
-
-  bool consistent(const Row& r, int c, bool left_side) const;
   // Finds an on-screen tile (row index, column) to stand in for (ri, c).
   void resolve(int ri, int c, int& out_r, int& out_c) const;
   void find_lattice();
@@ -84,6 +57,7 @@ class WideExtender {
   int scroll_frames_ = 0;
   bool scroll_scene_ = false;
 
+  RingView ring_;
   std::vector<Row> rows_;
   int row_of_line_[240] = {};
   int lat_v_ = 0, lat_s_ = 0;  // rows down, tiles across; v = 0 means none

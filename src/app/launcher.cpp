@@ -11,7 +11,7 @@ namespace apo {
 
 namespace {
 enum Item {
-  kGame, kRom, kWide, kAspect, kFilter, kBorder, kRunAhead, kVsync, kFullscreen,
+  kGame, kRom, kPlayers, kWide, kAspect, kFilter, kBorder, kRunAhead, kVsync, kFullscreen,
   kOverscan, kPunch, kFastInput, kPadCheck, kStart, kQuit, kCount
 };
 
@@ -97,6 +97,7 @@ void Launcher::open_file_dialog() {
 void Launcher::change(int item, int dir) {
   switch (item) {
     case kGame: s_.game = next_version(s_.game, dir); break;
+    case kPlayers: s_.players = PlayerMode((int(s_.players) + dir + 3) % 3); break;
     case kWide: s_.widescreen = !s_.widescreen; break;
     case kAspect: s_.aspect = s_.aspect == PixelAspect::Tv ? PixelAspect::Square : PixelAspect::Tv; break;
     case kFilter: s_.filter = Filter((int(s_.filter) + dir + 3) % 3); break;
@@ -345,13 +346,17 @@ void Launcher::draw() {
     return;
   }
 
-  centered(20, "APARTMENT PUNCH-OUT", 255, 214, 90);
-  centered(34, "two-player co-op port", 150, 150, 170);
+  centered(10, "APARTMENT PUNCH-OUT", 255, 214, 90);
+  centered(22, "two-player co-op port", 150, 150, 170);
 
   auto onoff = [](bool v) { return std::string(v ? "On" : "Off"); };
   const std::string labels[kCount] = {
       "Game        " + std::string(short_name(s_.game)),
       "ROM file    " + file_name(s_.rom_for(s_.game)),
+      "Players     " + std::string(s_.players == PlayerMode::Single ? "1 player"
+                                   : s_.players == PlayerMode::SwapEveryFight
+                                       ? "2 players, swap after every win and loss"
+                                       : "2 players, swap only after a loss"),
       "Widescreen  " + onoff(s_.widescreen),
       "Pixel shape " + std::string(s_.aspect == PixelAspect::Tv ? "TV (8:7)" : "Square"),
       "Filter      " + std::string(filter_name(s_.filter)),
@@ -370,7 +375,7 @@ void Launcher::draw() {
   menu_scale_ = scale;
   item_x0_ = 24;
   item_x1_ = cw - 24;
-  float y = 64;
+  float y = 42;
   for (int i = 0; i < kCount; ++i) {
     bool sel = i == cursor_;
     if (i == kStart) y += 8;
@@ -383,7 +388,6 @@ void Launcher::draw() {
     text(32, y, (sel ? "> " : "  ") + labels[i], sel ? 255 : 200, sel ? 255 : 200, sel ? 255 : 210);
     y += 16;
   }
-  if (!status_.empty()) centered(y + 12, status_, 120, 220, 140);
   {
     std::string pad_line = "No controller input yet - press a button or move a stick";
     if (SDL_Gamepad* p = last_pad_ ? SDL_GetGamepadFromID(last_pad_) : nullptr) {
@@ -393,9 +397,10 @@ void Launcher::draw() {
     }
     centered(h / scale - 48, pad_line, 150, 190, 230);
   }
-  centered(h / scale - 20, "Stick/D-pad/arrows or mouse: move   A/Enter/click: select   Left/Right/wheel: change   Esc: quit",
+  centered(h / scale - 20, "Up/Down: move   Left/Right: change   A/Enter/click: select   Esc: quit",
            120, 120, 140);
-  centered(h / scale - 34, "Drag a ROM onto this window to add it", 120, 120, 140);
+  if (!status_.empty()) centered(h / scale - 34, status_, 120, 220, 140);
+  else centered(h / scale - 34, "Drag a ROM onto this window to add it", 120, 120, 140);
   SDL_SetRenderScale(ren_, 1, 1);
   SDL_RenderPresent(ren_);
 }

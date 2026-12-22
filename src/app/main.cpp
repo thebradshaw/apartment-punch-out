@@ -12,11 +12,13 @@
 #include <algorithm>
 #include <cstdio>
 #include <string>
+#include <cmath>
 #include <vector>
 
 #include "app/icon_data.h"
 #include "app/launcher.h"
 #include "app/settings.h"
+#include "app/turns.h"
 #include "app/video.h"
 #include "core/nes.h"
 
@@ -88,6 +90,7 @@ class Game {
   bool start(std::string& err) {
     if (!nes_.load(s_.rom_for(s_.game), err)) return false;
     nes_.set_sample_rate(kRate);
+    turns_.start(s_.players);
     SDL_AudioSpec spec{SDL_AUDIO_F32, 1, kRate};
     audio_ = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
     audio_started_ = false;
@@ -119,6 +122,7 @@ class Game {
     std::string err;
     if (nes_.save_file(path, err)) {
       last_state_ = path;
+      saved_turns_ = turns_;
       flash_title("State saved: " + path);
     } else {
       flash_title("Save failed: " + err);
@@ -127,7 +131,9 @@ class Game {
   void load_state() {
     if (last_state_.empty()) { flash_title("No state saved yet this session (F5 saves)"); return; }
     std::string err;
-    flash_title(nes_.load_file(last_state_, err) ? "State loaded" : "Load failed: " + err);
+    const bool ok = nes_.load_file(last_state_, err);
+    if (ok) turns_ = saved_turns_;
+    flash_title(ok ? "State loaded" : "Load failed: " + err);
   }
   void flash_title(const std::string& t) {
     SDL_SetWindowTitle(win_, t.c_str());
@@ -143,7 +149,8 @@ class Game {
 
   // One pass of the main loop. Returns after presenting (vsync on) or after
   // a new game frame was shown (vsync off).
-  void update(SDL_Gamepad* pad) {
+  // pads[0] is the first controller, pads[1] the second; either may be null.
+  void update(SDL_Gamepad* const pads[2]) {
     const uint64_t freq = SDL_GetPerformanceFrequency();
     const uint64_t period = uint64_t(double(freq) / 60.0988);
     uint64_t now = SDL_GetPerformanceCounter();
@@ -165,7 +172,7 @@ class Game {
       next_ += period;
       if (now > next_ + period * 6) next_ = now + period;  // resync after a stall
       SDL_PumpEvents();
-      run_one_frame(read_keyboard() | read_gamepad(pad, s_.punch_xa));
+      run_one_frame(read_player(pads));
     }
     present();
   }
@@ -174,9 +181,20 @@ class Game {
   static constexpr int kRate = 48000;
   double target_bytes() const { return kRate / 60.0 * sizeof(float) * 4; }  // ~67 ms
 
+  // Both controllers work in single player. With two players only the one
+  // whose turn it is has control: the first pad or the keyboard for player 1,
+  // the second pad for player 2. With fewer than two pads they share.
+  uint8_t read_player(SDL_Gamepad* const pads[2]) const {
+    if (!turns_.two_players() || !pads[1])
+      return read_keyboard() | read_gamepad(pads[0], s_.punch_xa) | read_gamepad(pads[1], s_.punch_xa);
+    if (turns_.player() == 0) return read_keyboard() | read_gamepad(pads[0], s_.punch_xa);
+    return read_gamepad(pads[1], s_.punch_xa);
+  }
+
   void run_one_frame(uint8_t buttons) {
     nes_.set_buttons(0, buttons);
     nes_.run_frame();
+    turns_.update(nes_.ram());
     pcm_.clear();
     nes_.take_audio(pcm_);
     if (s_.run_ahead > 0) {
@@ -240,7 +258,23 @@ class Game {
       if (s_.border && !s_.widescreen) draw_border(ren_, dst, ww, wh);
       SDL_RenderTexture(ren_, tex_, nullptr, &dst);
     }
+    if (turns_.two_players() && turns_.between_fights()) draw_turn(ww, wh);
     SDL_RenderPresent(ren_);
+  }
+
+  // Whose turn it is, shown between fights so nobody misses the change.
+  void draw_turn(int ww, int wh) {
+    const char* text = turns_.player() == 0 ? "PLAYER 1" : "PLAYER 2";
+    const float k = std::max(1.0f, std::floor(float(wh) / 240.0f));
+    const float w = 8 * 8 + 12, h = 16;
+    SDL_SetRenderScale(ren_, k, k);
+    const SDL_FRect box{float(ww) / k - w - 6, float(wh) / k - h - 6, w, h};
+    if (turns_.player() == 0) SDL_SetRenderDrawColor(ren_, 176, 36, 28, 255);
+    else SDL_SetRenderDrawColor(ren_, 28, 84, 190, 255);
+    SDL_RenderFillRect(ren_, &box);
+    SDL_SetRenderDrawColor(ren_, 255, 255, 255, 255);
+    SDL_RenderDebugText(ren_, box.x + 6, box.y + 4, text);
+    SDL_SetRenderScale(ren_, 1, 1);
   }
 
   SDL_Window* win_;
@@ -248,6 +282,7 @@ class Game {
   Settings& s_;
   Nes nes_;
   Nes::Snapshot snap_;
+  TurnTracker turns_, saved_turns_;
   VideoComposer video_;
   SDL_Texture* tex_ = nullptr;
   int tex_w_ = 0, tex_h_ = 0;
@@ -297,7 +332,7 @@ int main(int argc, char** argv) {
   launcher.scan_for_roms();
   if (argc > 1) launcher.accept_rom(argv[1]);  // dragged onto the program
 
-  SDL_Gamepad* pad = nullptr;
+  SDL_Gamepad* pads[2] = {};
   Game game(win, ren, settings);
   bool in_game = false, running = true;
 
@@ -305,10 +340,19 @@ int main(int argc, char** argv) {
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
       if (e.type == SDL_EVENT_QUIT) running = false;
-      if (e.type == SDL_EVENT_GAMEPAD_ADDED && !pad) pad = SDL_OpenGamepad(e.gdevice.which);
-      if (e.type == SDL_EVENT_GAMEPAD_REMOVED && pad && SDL_GetGamepadID(pad) == e.gdevice.which) {
-        SDL_CloseGamepad(pad);
-        pad = nullptr;
+      if (e.type == SDL_EVENT_GAMEPAD_ADDED) {
+        // The launcher opens pads too, and SDL can report one twice.
+        const bool have = (pads[0] && SDL_GetGamepadID(pads[0]) == e.gdevice.which) ||
+                          (pads[1] && SDL_GetGamepadID(pads[1]) == e.gdevice.which);
+        SDL_Gamepad*& slot = !pads[0] ? pads[0] : pads[1];
+        if (!have && !slot) slot = SDL_OpenGamepad(e.gdevice.which);
+      }
+      if (e.type == SDL_EVENT_GAMEPAD_REMOVED) {
+        for (SDL_Gamepad*& p : pads) {
+          if (!p || SDL_GetGamepadID(p) != e.gdevice.which) continue;
+          SDL_CloseGamepad(p);
+          p = nullptr;
+        }
       }
       if (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_F11) {
         settings.fullscreen = !settings.fullscreen;
@@ -338,7 +382,7 @@ int main(int argc, char** argv) {
     }
     if (!running) break;
     if (in_game) {
-      game.update(pad);
+      game.update(pads);
     } else {
       SDL_Event none{};
       launcher.handle(none);  // pick up a file chosen in the dialog
@@ -348,7 +392,7 @@ int main(int argc, char** argv) {
   }
 
   game.stop();
-  if (pad) SDL_CloseGamepad(pad);
+  for (SDL_Gamepad* p : pads) if (p) SDL_CloseGamepad(p);
   SDL_DestroyRenderer(ren);
   SDL_DestroyWindow(win);
   SDL_Quit();

@@ -39,6 +39,8 @@ jobs:
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
       - name: Build
         run: cmake --build build
+      - name: Turn rules test
+        run: ./build/apo_turns_test
       - uses: actions/upload-artifact@v4
         with:
           name: apartment-punch-out-linux-x64
