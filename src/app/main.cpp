@@ -87,19 +87,19 @@ void draw_border(SDL_Renderer* ren, const SDL_FRect& game, int w, int h) {
 void draw_label(SDL_Renderer* ren, const std::string& text, int player, int ww, int wh);
 
 void draw_turn_label(SDL_Renderer* ren, const TurnTracker& turns, const OnlineSession& online, int ww, int wh) {
-  const std::string who = "PLAYER " + std::to_string(turns.player() + 1);
-  std::string text = turns.just_switched() ? "SWITCHING TO " + who : who + "'S TURN";
-  if (online.active() && online.my_turn()) text += " (YOU)";
+  const bool me = online.active() && online.my_turn();
+  const std::string who = me ? "YOU" : "PLAYER " + std::to_string(turns.player() + 1);
+  const std::string text = turns.just_switched() ? "SWITCHING TO " + who : me ? "YOUR TURN" : who + "'S TURN";
   draw_label(ren, text, turns.player(), ww, wh);
 }
 
 // Player 1's labels are red and player 2's green, bottom right. Notices
-// (player -1) are blue, top centre.
+// (player -1) are blue, on the left just above them, clear of the score.
 void draw_label(SDL_Renderer* ren, const std::string& text, int player, int ww, int wh) {
   const float k = std::max(1.0f, std::floor(float(wh) / 240.0f));
   const float w = 8 * float(text.size()) + 12, h = 16;
   SDL_SetRenderScale(ren, k, k);
-  const SDL_FRect box = player < 0 ? SDL_FRect{(float(ww) / k - w) / 2, 6, w, h}
+  const SDL_FRect box = player < 0 ? SDL_FRect{6, float(wh) / k - 2 * h - 10, w, h}
                                    : SDL_FRect{float(ww) / k - w - 6, float(wh) / k - h - 6, w, h};
   if (player < 0) SDL_SetRenderDrawColor(ren, 36, 44, 110, 255);
   else if (player == 0) SDL_SetRenderDrawColor(ren, 176, 36, 28, 255);

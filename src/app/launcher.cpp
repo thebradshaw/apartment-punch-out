@@ -382,10 +382,10 @@ void Launcher::draw() {
   const std::string labels[kCount] = {
       "Game        " + std::string(short_name(s_.game)),
       "ROM file    " + file_name(s_.rom_for(s_.game)),
-      "Players     " + std::string(s_.players == PlayerMode::Single ? "1 player"
+      "Players     " + std::string(s_.players == PlayerMode::Single ? "1 player  (choose for two players or online)"
                                    : s_.players == PlayerMode::SwapEveryFight
                                        ? "2 players, swap after every win and loss"
-                                       : "2 players, swap only after a loss") + "  (change / online...)",
+                                       : "2 players, swap only after a loss"),
       "Widescreen  " + onoff(s_.widescreen),
       "Pixel shape " + std::string(s_.aspect == PixelAspect::Tv ? "TV (8:7)" : "Square"),
       "Filter      " + std::string(filter_name(s_.filter)),
