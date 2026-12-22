@@ -1,5 +1,6 @@
 #include "core/nes.h"
 
+#include <algorithm>
 #include <cstring>
 #include <fstream>
 #include <iterator>
@@ -86,21 +87,104 @@ void Nes::write(uint16_t addr, uint8_t v) {
 }
 
 void Nes::clock(int cpu_cycles) {
-  for (int c = 0; c < cpu_cycles; ++c) {
-    apu_->clock();
-    for (int i = 0; i < 3; ++i)
-      if (ppu_->tick()) cpu_->nmi();
-  }
+  for (int c = 0; c < cpu_cycles; ++c) apu_->clock();
+  if (ppu_->advance(cpu_cycles * 3)) cpu_->nmi();
+}
+
+void Nes::finish_step(int c) {
+  if (dma_stall_) { c += dma_stall_; cpu_->cycles += dma_stall_; dma_stall_ = 0; }
+  clock(c);
+  if (int s = apu_->take_stall()) { cpu_->cycles += s; clock(s); }
 }
 
 void Nes::run_frame() {
   while (!ppu_->frame_ready()) {
     if (cpu_->jammed) { clock(1); continue; }
-    int c = cpu_->step();
-    if (dma_stall_) { c += dma_stall_; cpu_->cycles += dma_stall_; dma_stall_ = 0; }
-    clock(c);
-    if (int s = apu_->take_stall()) { cpu_->cycles += s; clock(s); }
+    if (native_ && run_native()) continue;
+    if (on_jump) {
+      const uint16_t before = cpu_->pc;
+      const int c = cpu_->step();
+      if (uint16_t(cpu_->pc - before) > 3) on_jump(bank_of(cpu_->pc), cpu_->pc);
+      finish_step(c);
+      continue;
+    }
+    finish_step(cpu_->step());
   }
+}
+
+bool Nes::use_native(const std::string& module_path, std::string& err) {
+  native_ = NativeCode::open(module_path, cart_, err);
+  return native_ != nullptr;
+}
+
+// CPU cycles during which nothing can interrupt the program: no NMI, no end
+// of frame and no sample fetch.
+int Nes::quiet_cycles() const {
+  if (cpu_->nmi_waiting()) return 0;
+  return std::min(ppu_->quiet_dots() / 3, apu_->quiet_cycles());
+}
+
+int Nes::bank_of(uint16_t pc) const {
+  return pc < 0xA000 ? mapper_->prg_bank() : int(cart_.prg.size() / 0x2000) - 3 + ((pc - 0xA000) >> 13);
+}
+
+void Nes::native_sync(int cyc) {
+  const int n = cyc - synced_;
+  synced_ = cyc;
+  cpu_->cycles += n;
+  clock(n);
+}
+
+uint8_t Nes::native_read(ApoCtx* c, uint16_t addr) {
+  Nes* n = static_cast<Nes*>(c->host);
+  n->native_sync(c->cyc);
+  return n->read(addr);
+}
+
+void Nes::native_write(ApoCtx* c, uint16_t addr, uint8_t v) {
+  Nes* n = static_cast<Nes*>(c->host);
+  n->native_sync(c->cyc);
+  n->write(addr, v);
+}
+
+// Runs native routines until an event is near, hardware was written, or the
+// program reaches code only the interpreter has. False if nothing ran.
+bool Nes::run_native() {
+  const int banks = int(cart_.prg.size() / 0x2000);
+  const int low = mapper_->prg_bank();
+  if (cpu_->pc < 0x8000 || !native_->find(bank_of(cpu_->pc), cpu_->pc)) return false;
+
+  ApoCtx c;
+  c.left = quiet_cycles();
+  if (c.left <= 0) return false;
+  c.a = cpu_->a; c.x = cpu_->x; c.y = cpu_->y; c.s = cpu_->sp; c.p = cpu_->p;
+  c.pc = cpu_->pc;
+  c.cyc = 0;
+  c.stop = 0;
+  c.ram = ram_;
+  c.prg[0] = cart_.prg.data() + size_t(low) * 0x2000;
+  for (int i = 1; i < 4; ++i) c.prg[i] = cart_.prg.data() + size_t(banks - 4 + i) * 0x2000;
+  c.io_read = native_read;
+  c.io_write = native_write;
+  c.host = this;
+  synced_ = 0;
+
+  while (!c.stop && c.pc >= 0x8000) {
+    ApoRoutine fn = native_->find(bank_of(c.pc), c.pc);
+    if (!fn) break;
+    const int before = c.cyc;
+    fn(&c);
+    if (c.cyc == before) break;
+  }
+  if (c.cyc == 0) return false;
+
+  cpu_->a = c.a; cpu_->x = c.x; cpu_->y = c.y; cpu_->sp = c.s; cpu_->p = c.p;
+  cpu_->pc = c.pc;
+  native_cycles_ += uint64_t(c.cyc);
+  const int rest = c.cyc - synced_;
+  cpu_->cycles += rest;
+  finish_step(rest);
+  return true;
 }
 
 }  // namespace apo

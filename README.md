@@ -26,6 +26,22 @@ SDL3 is downloaded automatically if it is not installed. GitHub Actions builds
 Windows and Linux (Steam Deck) binaries on every push; download them from the
 run's Artifacts.
 
+### Native code
+
+`apo_recomp` translates the program code in your own ROM to C, which is built
+into one module per game. The program loads the module when it is next to the
+executable and otherwise interprets the ROM; both play identically.
+
+```
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release "-DAPO_NATIVE_ROMS=C:/roms/one.nes;C:/roms/two.nes"
+```
+
+The modules and the generated C contain game code. They stay in your build
+folder: never commit or share them.
+
+`apo_native_test <rom> <module>` plays both ways at once and stops at the
+first difference.
+
 ## Run
 
 Start `apartment_punch_out`. The launcher opens first. Put your ROMs next to

@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "core/cart.h"
+#include "core/native.h"
 
 namespace apo {
 
@@ -347,7 +348,15 @@ void Launcher::draw() {
   }
 
   centered(10, "APARTMENT PUNCH-OUT", 255, 214, 90);
-  centered(22, "two-player co-op port", 150, 150, 170);
+  if (native_checked_ != s_.game) {
+    native_checked_ = s_.game;
+    const char* base = SDL_GetBasePath();
+    std::error_code ec;
+    native_found_ = std::filesystem::exists(
+        std::filesystem::u8path(std::string(base ? base : "") + native_module_name(s_.game)), ec);
+  }
+  if (native_found_) centered(22, "native code ready for this game", 120, 220, 140);
+  else centered(22, "no native code for this game: using the interpreter", 150, 150, 170);
 
   auto onoff = [](bool v) { return std::string(v ? "On" : "Off"); };
   const std::string labels[kCount] = {

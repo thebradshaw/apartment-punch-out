@@ -9,5 +9,7 @@ out/
 *.png
 !assets/*.png
 generated/
+native-*.dll
+native-*.so
 .vs/
 .vscode/

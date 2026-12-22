@@ -1,0 +1,15 @@
+# Entry points reached through pointers in memory, recorded from play. Bank and
+# address only (hex); see tools/recomp/main.cpp.
+06 9000
+07 8b39
+07 8b50
+08 8000
+0b 8596
+0b 85a4
+0b 85c1
+0b 85ca
+0e c68c
+0e c699
+0e c6a6
+0e c6b9
+0e c6db

@@ -53,6 +53,9 @@ class Launcher {
   std::vector<SDL_Gamepad*> check_pads_;
   // Recent event times per controller, to estimate how often it reports.
   std::map<SDL_JoystickID, std::vector<Uint64>> pad_times_;
+  // Whether the recompiled module for the selected game is installed.
+  GameVersion native_checked_ = GameVersion::Unknown;
+  bool native_found_ = false;
   std::string status_;
   std::string pending_path_;
   SDL_Mutex* pending_lock_ = SDL_CreateMutex();

@@ -107,6 +107,11 @@ class Game {
 
   bool start(std::string& err) {
     if (!nes_.load(s_.rom_for(s_.game), err)) return false;
+    // Use the recompiled code when its module is beside the program. Without
+    // one the interpreter runs the game, with the same result.
+    const char* base = SDL_GetBasePath();
+    std::string module_err;
+    nes_.use_native(std::string(base ? base : "") + native_module_name(nes_.cart().version), module_err);
     nes_.set_sample_rate(kRate);
     turns_.start(s_.players);
     SDL_AudioSpec spec{SDL_AUDIO_F32, 1, kRate};
@@ -115,9 +120,12 @@ class Game {
     smoothed_queue_ = target_bytes();
     SDL_SetRenderVSync(ren_, s_.vsync ? 1 : SDL_RENDERER_VSYNC_DISABLED);
     next_ = SDL_GetPerformanceCounter();
-    std::string title = std::string("Apartment Punch-Out - ") + version_name(nes_.cart().version);
-    SDL_SetWindowTitle(win_, title.c_str());
+    SDL_SetWindowTitle(win_, title().c_str());
     return true;
+  }
+  std::string title() const {
+    return std::string("Apartment Punch-Out - ") + version_name(nes_.cart().version) +
+           (nes_.native() ? " (native code)" : " (interpreter)");
   }
 
   // F5 / F8: save state files, mainly so testers can send an exact moment.
@@ -183,8 +191,7 @@ class Game {
 
     if (title_reset_ms_ && SDL_GetTicks() > title_reset_ms_) {
       title_reset_ms_ = 0;
-      std::string title = std::string("Apartment Punch-Out - ") + version_name(nes_.cart().version);
-      SDL_SetWindowTitle(win_, title.c_str());
+      SDL_SetWindowTitle(win_, title().c_str());
     }
     if (now >= next_) {
       next_ += period;

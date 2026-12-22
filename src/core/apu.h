@@ -25,6 +25,13 @@ class Apu {
   void discard_samples() { samples_.clear(); }
   int take_stall() { int s = stall_; stall_ = 0; return s; }
 
+  // Cycles that can be clocked before the next sample fetch.
+  int quiet_cycles() const {
+    if (stall_) return 0;
+    if (!dmc_.remaining) return 1 << 24;
+    return dmc_.timer + (dmc_.bits > 1 ? dmc_.bits - 1 : 0) * dmc_.rate;
+  }
+
   void serialize(Archive& a) {
     auto env = [&](Envelope& e) { a.io(e.start); a.io(e.loop); a.io(e.constant); a.io(e.period); a.io(e.divider); a.io(e.decay); };
     for (Pulse* p : {&p1_, &p2_}) {

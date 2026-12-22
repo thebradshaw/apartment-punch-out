@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -8,6 +9,7 @@
 #include "core/cart.h"
 #include "core/cpu6502.h"
 #include "core/mapper.h"
+#include "core/native.h"
 #include "core/ppu.h"
 
 namespace apo {
@@ -21,6 +23,16 @@ class Nes : public Bus {
  public:
   bool load(const std::string& rom_path, std::string& err);
   void reset();
+
+  // Runs the game's recompiled native code instead of interpreting it. The
+  // interpreter still takes over around interrupts and for anything the
+  // recompiler did not find; both give the same result to the cycle.
+  bool use_native(const std::string& module_path, std::string& err);
+  bool native() const { return native_ != nullptr; }
+  // CPU cycles run each way, for the tests.
+  uint64_t native_cycles() const { return native_cycles_; }
+  // Called for every jump, call, return or interrupt taken by the interpreter.
+  std::function<void(int bank, uint16_t pc)> on_jump;
 
   // Runs until the PPU finishes a frame. Input is sampled when the game
   // strobes the controller, so set it right before calling this.
@@ -65,6 +77,13 @@ class Nes : public Bus {
 
  private:
   void clock(int cpu_cycles);
+  void finish_step(int cpu_cycles);
+  bool run_native();
+  int quiet_cycles() const;
+  int bank_of(uint16_t pc) const;
+  void native_sync(int cyc);
+  static uint8_t native_read(ApoCtx* c, uint16_t addr);
+  static void native_write(ApoCtx* c, uint16_t addr, uint8_t v);
 
   Cartridge cart_;
   std::unique_ptr<LatchMapper> mapper_;
@@ -76,6 +95,10 @@ class Nes : public Bus {
   uint8_t pad_shift_[2] = {};
   bool strobe_ = false;
   int dma_stall_ = 0;
+
+  std::shared_ptr<const NativeCode> native_;
+  int synced_ = 0;  // cycles of the current native run already clocked
+  uint64_t native_cycles_ = 0;
 };
 
 }  // namespace apo

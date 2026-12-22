@@ -10,9 +10,11 @@ Agreed 2026-12-17.
 - [x] Headless runner; all three versions boot to a fight
 - [x] SDL3 window with keyboard and gamepad
 - [x] Audio (APU) through SDL3, queue kept to about two frames
-- [ ] Static recompiler: translate the game code to C at build time from the
-      player's ROM (generated code is never committed), with the interpreter as
-      fallback and as the test oracle
+- [x] Static recompiler (`apo_recomp`): translates the game code to C from the
+      player's ROM (generated code is never committed). The interpreter is the
+      fallback around interrupts, and the test oracle: `apo_native_test` plays
+      both side by side and compares memory, registers, cycles, picture and
+      sound after every frame
 - [ ] Frame-by-frame comparison tests against a trusted emulator's output
 - [x] Run-ahead (0-2 frames) to remove the game's built-in input delay
 

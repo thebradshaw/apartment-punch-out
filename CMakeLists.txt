@@ -14,6 +14,7 @@ add_library(apo_core STATIC
   src/core/ppu.cpp
   src/core/apu.cpp
   src/core/nes.cpp
+  src/core/native.cpp
 )
 target_include_directories(apo_core PUBLIC src)
 if(MSVC)
@@ -21,6 +22,8 @@ if(MSVC)
 else()
   target_compile_options(apo_core PRIVATE -Wall -Wextra -O2)
 endif()
+
+target_link_libraries(apo_core PUBLIC ${CMAKE_DL_LIBS})
 
 add_executable(apo_headless src/headless/main.cpp)
 target_link_libraries(apo_headless PRIVATE apo_core)
@@ -54,3 +57,47 @@ target_link_libraries(apo_state_test PRIVATE apo_core)
 
 add_executable(apo_turns_test tests/turns_test.cpp src/app/turns.cpp)
 target_include_directories(apo_turns_test PRIVATE src)
+
+# Native code: translates your own ROMs to C and builds one module per ROM.
+#   cmake -S . -B build -DAPO_NATIVE_ROMS="path/one.nes;path/two.nes"
+# Put the modules next to the program. The generated files stay in the build
+# folder; they contain game code, so never commit or share them.
+add_executable(apo_recomp tools/recomp/main.cpp)
+target_link_libraries(apo_recomp PRIVATE apo_core)
+add_executable(apo_native_test tests/native_test.cpp)
+target_link_libraries(apo_native_test PRIVATE apo_core)
+
+set(APO_NATIVE_ROMS "" CACHE STRING "Your ROM files to build native modules for")
+set(n 0)
+foreach(rom IN LISTS APO_NATIVE_ROMS)
+  math(EXPR n "${n} + 1")
+  set(c "${CMAKE_BINARY_DIR}/generated/native${n}.c")
+  add_custom_command(OUTPUT "${c}"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/generated"
+    COMMAND apo_recomp "${rom}" "${c}" --config "${CMAKE_SOURCE_DIR}/config" --name "${c}.name"
+    DEPENDS apo_recomp "${rom}" VERBATIM)
+  add_library(apo_native${n} MODULE "${c}")
+  target_include_directories(apo_native${n} PRIVATE src)
+  set_target_properties(apo_native${n} PROPERTIES PREFIX "")
+  # The file name depends on which game the ROM is.
+  add_custom_command(TARGET apo_native${n} POST_BUILD
+    COMMAND ${CMAKE_COMMAND} "-DNAME_FILE=${c}.name" "-DMODULE=$<TARGET_FILE:apo_native${n}>"
+      "-DOUT=$<TARGET_FILE_DIR:apo_recomp>" -P "${CMAKE_SOURCE_DIR}/tools/recomp/install.cmake" VERBATIM)
+endforeach()
+
+# Checks the recompiler on a home-made cartridge (no game data needed).
+option(APO_RECOMP_TEST "Build the recompiler self-test" OFF)
+if(APO_RECOMP_TEST)
+  add_executable(apo_make_test_rom tests/make_test_rom.cpp)
+  set(t "${CMAKE_BINARY_DIR}/generated")
+  add_custom_command(OUTPUT "${t}/selftest.c" "${t}/selftest.rom"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${t}"
+    COMMAND apo_make_test_rom "${t}/selftest.rom"
+    COMMAND apo_recomp "${t}/selftest.rom" "${t}/selftest.c"
+    DEPENDS apo_recomp apo_make_test_rom VERBATIM)
+  add_library(apo_selftest MODULE "${t}/selftest.c")
+  target_include_directories(apo_selftest PRIVATE src)
+  set_target_properties(apo_selftest PROPERTIES PREFIX "")
+  enable_testing()
+  add_test(NAME recompiler COMMAND apo_native_test "${t}/selftest.rom" $<TARGET_FILE:apo_selftest> 600)
+endif()

@@ -21,6 +21,9 @@ class LatchMapper {
   // Pattern read without latch side effects (debug views).
   uint8_t ppu_peek(uint16_t addr) const;
 
+  // 8 KB bank at $8000 (MMC2).
+  int prg_bank() const { return prg_bank_ & 0x0F; }
+
   bool vertical_mirroring() const { return vertical_; }
 
   void serialize(Archive& a) {

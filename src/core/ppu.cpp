@@ -324,4 +324,35 @@ bool Ppu::tick() {
   return nmi;
 }
 
+bool Ppu::advance(int dots) {
+  bool nmi = false;
+  while (dots > 0) {
+    if (!nmi_line_) {
+      // Next dot on this line where tick() does something.
+      int next = 340;
+      if (line_ < 240) next = dot_ <= 256 ? 256 : dot_ == 257 ? 257 : 340;
+      else if (line_ == 241) next = dot_ <= 1 ? 1 : 340;
+      else if (line_ == 261)
+        next = dot_ <= 1 ? 1 : dot_ <= 256 ? 256 : dot_ == 257 ? 257 : dot_ <= 280 ? 280 : dot_ <= 304 ? dot_ : dot_ <= 339 ? 339 : 340;
+      if (next > dot_) {
+        const int skip = next - dot_ < dots ? next - dot_ : dots;
+        dot_ += skip;
+        dots -= skip;
+        if (!dots) break;
+      }
+    }
+    nmi |= tick();
+    --dots;
+  }
+  return nmi;
+}
+
+int Ppu::quiet_dots() const {
+  if (nmi_line_) return 0;
+  int d = (241 - line_) * 341 + 1 - dot_;
+  if (d < 0) d += 262 * 341;
+  // The last line before the picture can be one dot short.
+  return line_ >= 241 && d > 0 ? d - 1 : d;
+}
+
 }  // namespace apo

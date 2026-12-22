@@ -12,9 +12,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DAPO_RECOMP_TEST=ON
       - name: Build
         run: cmake --build build --config Release -j 4
+      - name: Recompiler test
+        run: ctest --test-dir build -C Release --output-on-failure
       - uses: actions/upload-artifact@v4
         with:
           name: apartment-punch-out-windows
@@ -36,11 +38,13 @@ jobs:
             libwayland-dev wayland-protocols libdrm-dev libgbm-dev libegl1-mesa-dev \
             libgl1-mesa-dev libdbus-1-dev libudev-dev
       - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DAPO_RECOMP_TEST=ON
       - name: Build
         run: cmake --build build
       - name: Turn rules test
         run: ./build/apo_turns_test
+      - name: Recompiler test
+        run: ctest --test-dir build --output-on-failure
       - uses: actions/upload-artifact@v4
         with:
           name: apartment-punch-out-linux-x64

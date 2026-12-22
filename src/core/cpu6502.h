@@ -21,6 +21,7 @@ class Cpu6502 {
 
   void reset();
   void nmi() { nmi_pending_ = true; }
+  bool nmi_waiting() const { return nmi_pending_; }
   // Runs one instruction (or interrupt). Returns CPU cycles used.
   int step();
 

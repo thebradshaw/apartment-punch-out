@@ -22,6 +22,11 @@ class Ppu {
   // Advances one PPU dot. Returns true at the start of vertical blank when
   // an NMI should be raised.
   bool tick();
+  // Same as calling tick() that many times (true if any returned true), but
+  // steps over the dots where nothing happens.
+  bool advance(int dots);
+  // Dots that can pass before the frame ends or an NMI is raised.
+  int quiet_dots() const;
 
   bool frame_ready() { bool r = frame_done_; frame_done_ = false; return r; }
   // 256x240 palette indices (0-63) for the last finished frame.
