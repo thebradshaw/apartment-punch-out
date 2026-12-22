@@ -61,7 +61,7 @@ Settings are saved between runs. Esc in game returns to the launcher.
 
 ### Two players
 
-Both kinds are at the top of the launcher. Two players share one career and
+Both kinds are on the launcher's main menu. Two players share one career and
 swap after every fight, or only after a loss.
 
 - **Two players, same room:** each player presses a button on their own

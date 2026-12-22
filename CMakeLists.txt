@@ -67,7 +67,8 @@ if(APO_BUILD_APP)
   add_executable(apartment_punch_out WIN32
     src/app/main.cpp src/app/settings.cpp src/app/video.cpp src/app/widescreen.cpp
   src/app/ring.cpp
-  src/app/launcher.cpp src/app/player_setup.cpp)
+  src/app/launcher.cpp src/app/player_setup.cpp
+  src/app/look.cpp src/app/models.cpp)
   target_include_directories(apartment_punch_out PRIVATE src)
   if(WIN32)
     target_sources(apartment_punch_out PRIVATE assets/app.rc)  # exe icon

@@ -5,19 +5,20 @@
 #include <string>
 #include <vector>
 
+#include "app/look.h"
 #include "app/player_setup.h"
 #include "app/settings.h"
 
 namespace apo {
 
 // Pre-game menu: choose the game version and its ROM, display and latency
-// options. Drawn with SDL's built-in debug font so no font files ship.
+// options. The text is SDL's built-in font, so no font files ship.
 class Launcher {
  public:
   enum class Result { None, Start, Quit };
 
   Launcher(SDL_Window* win, SDL_Renderer* ren, Settings& s, OnlineSession& online)
-      : win_(win), ren_(ren), s_(s), setup_(ren, s, online) {}
+      : win_(win), ren_(ren), s_(s), setup_(s, online), look_(ren) {}
 
   // Handles one event; returns Start or Quit when the menu is done.
   Result handle(const SDL_Event& e);
@@ -34,6 +35,8 @@ class Launcher {
  private:
   void change(int item, int dir);
   void draw_controller_check();
+  void draw_menu();
+  bool in_settings() const;
   void record_pad_event(SDL_JoystickID id, Uint64 timestamp_ns);
   void activate(int item);
   void open_file_dialog();
@@ -43,10 +46,11 @@ class Launcher {
   SDL_Renderer* ren_;
   Settings& s_;
   PlayerSetup setup_;
+  Look look_;
   int cursor_ = 0;
   bool in_pad_check_ = false;
   // Menu layout from the last draw, for the mouse (render pixels / scale).
-  float menu_scale_ = 2.0f, item_y_[32] = {}, item_x0_ = 0, item_x1_ = 0;
+  float menu_scale_ = 2.0f, item_y_[32] = {}, item_h_ = 18, item_x0_ = 0, item_x1_ = 0;
   // Left stick navigation: direction held and when it last repeated.
   int stick_dir_ = -1;
   Uint64 stick_next_ms_ = 0;

@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "app/look.h"
 #include "app/online.h"
 #include "app/settings.h"
 
@@ -26,7 +27,7 @@ class PlayerSetup {
   enum class Result { None, Start };
   enum Nav { kNone = -1, kUp, kDown, kLeft, kRight, kOk, kBack };
 
-  PlayerSetup(SDL_Renderer* ren, Settings& s, OnlineSession& online) : ren_(ren), s_(s), online_(online) {}
+  PlayerSetup(Settings& s, OnlineSession& online) : s_(s), online_(online) {}
 
   void open_local();
   void open_online();
@@ -34,7 +35,7 @@ class PlayerSetup {
 
   Result handle(const SDL_Event& e, int nav);
   Result tick();
-  void draw(float scale);
+  void draw(Look& look);
   // Mouse in menu units; moves the highlight. True if it is on an option.
   bool point(float x, float y);
 
@@ -52,7 +53,6 @@ class PlayerSetup {
   bool rom_for_room();
   void problem(const std::string& why) { why_ = why; go(Page::Problem); }
 
-  SDL_Renderer* ren_;
   Settings& s_;
   OnlineSession& online_;
   Page page_ = Page::Closed;

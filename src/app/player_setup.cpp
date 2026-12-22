@@ -1,5 +1,6 @@
 #include "app/player_setup.h"
 
+#include <algorithm>
 #include <cctype>
 
 #include "core/cart.h"
@@ -234,25 +235,13 @@ bool PlayerSetup::point(float x, float y) {
   return false;
 }
 
-void PlayerSetup::draw(float scale) {
-  int w, h;
-  SDL_GetRenderOutputSize(ren_, &w, &h);
-  const float cw = float(w) / scale, ch = float(h) / scale;
-  struct Rgb { Uint8 r, g, b; };
-  const Rgb gold{255, 214, 90}, white{240, 240, 245}, grey{150, 150, 170}, green{120, 220, 140};
-  auto text_at = [&](float x, float y, float k, const std::string& t, Rgb c) {
-    SDL_SetRenderScale(ren_, scale * k, scale * k);
-    SDL_SetRenderDrawColor(ren_, c.r, c.g, c.b, 255);
-    SDL_RenderDebugText(ren_, x / k, y / k, t.c_str());
-    SDL_SetRenderScale(ren_, scale, scale);
-  };
-  auto centered = [&](float y, float k, const std::string& t, Rgb c) { text_at((cw - float(t.size()) * 8 * k) / 2, y, k, t, c); };
-  auto box = [&](float x, float y, float bw, float bh, Rgb c, bool fill) {
-    SDL_SetRenderDrawColor(ren_, c.r, c.g, c.b, 255);
-    SDL_FRect r{x, y, bw, bh};
-    if (fill) SDL_RenderFillRect(ren_, &r);
-    else SDL_RenderRect(ren_, &r);
-  };
+void PlayerSetup::draw(Look& look) {
+  using Rgb = Look::Rgb;
+  const float cw = look.width(), ch = look.height();
+  const Rgb gold = Look::kGold, white = Look::kWhite, grey = Look::kSoft, green = Look::kGood;
+  auto text_at = [&](float x, float y, float k, const std::string& t, Rgb c) { look.text(x, y, t, c, k); };
+  auto centered = [&](float y, float k, const std::string& t, Rgb c) { look.centered(cw / 2, y, t, c, k); };
+  auto box = [&](float x, float y, float bw, float bh, Rgb c, bool fill) { look.box(x, y, bw, bh, c, fill); };
   // Longer messages wrap at spaces.
   auto wrapped = [&](float y, std::string t, Rgb c) {
     const size_t width = size_t((cw - 48) / 8);
@@ -265,9 +254,6 @@ void PlayerSetup::draw(float scale) {
     }
   };
 
-  SDL_SetRenderDrawColor(ren_, 12, 12, 24, 255);
-  SDL_RenderClear(ren_);
-
   const std::string dots(size_t(SDL_GetTicks() / 400 % 4), '.');
   std::string title, hint = "Up/Down: move   A/Enter/click: choose   B/Esc: back";
   float y = 84;
@@ -277,7 +263,7 @@ void PlayerSetup::draw(float scale) {
       centered(56, 1, "One shared career, each of you at your own computer.", grey);
       const bool ok = service_ == Service::Ready;
       centered(176, 1, service_ == Service::Checking ? "Checking the online service" + dots
-                       : ok ? "Online service: connected" : "Online service: not reachable", ok ? green : service_ == Service::Checking ? grey : Rgb{230, 140, 120});
+                       : ok ? "Online service: connected" : "Online service: not reachable", ok ? green : service_ == Service::Checking ? grey : Look::kBad);
       if (service_ == Service::Unreachable) centered(190, 1, "Check your internet connection, then open this page again.", grey);
       centered(218, 1, "You both need this program and the same game ROM.", grey);
       centered(230, 1, "There is nothing to set up on your router.", grey);
@@ -291,8 +277,8 @@ void PlayerSetup::draw(float scale) {
         const float x = x0 + float(p) * (bw + gap);
         const bool have = p < claimed_, next = p == claimed_;
         const Rgb who = p == 0 ? Rgb{176, 36, 28} : Rgb{0, 110, 70};
-        box(x, 64, bw, 62, have ? who : Rgb{26, 26, 46}, true);
-        box(x, 64, bw, 62, next ? gold : Rgb{70, 70, 100}, false);
+        box(x, 64, bw, 62, have ? who : Look::kPanel, true);
+        box(x, 64, bw, 62, next ? gold : Look::kDim, false);
         text_at(x + 10, 73, 1, "PLAYER " + std::to_string(p + 1), white);
         std::string a, b;
         if (have) a = controls_.pad[p] ? pad_name(controls_.pad[p]) : "Keyboard", b = "Ready";
@@ -312,8 +298,8 @@ void PlayerSetup::draw(float scale) {
       for (int i = 0; i < 4; ++i) {
         const float x = x0 + float(i) * (s + gap);
         const bool here = i == code_at_;
-        box(x, 80, s, 52, here ? Rgb{50, 50, 90} : Rgb{26, 26, 46}, true);
-        box(x, 80, s, 52, here ? gold : Rgb{70, 70, 100}, false);
+        box(x, 80, s, 52, here ? Rgb{30, 86, 134} : Look::kPanel, true);
+        box(x, 80, s, 52, here ? gold : Look::kDim, false);
         if (here) { text_at(x + s / 2 - 4, 68, 1, "^", gold); text_at(x + s / 2 - 4, 137, 1, "v", gold); }
         text_at(x + s / 2 - 16, 90, 4, std::string(1, code_[size_t(i)] == ' ' ? '_' : code_[size_t(i)]), white);
       }
@@ -361,16 +347,30 @@ void PlayerSetup::draw(float scale) {
   for (int i = 0; i < opt_n_; ++i) {
     const bool sel = i == cursor_;
     opt_y_[i] = y;
-    if (sel) box(24, y - 5, cw - 48, tall ? 30 : 18, {50, 50, 90}, true);
+    if (sel) look.bar(tall ? 24 : cw / 2 - 170, y - 5, tall ? cw - 54 : 334, tall ? 30 : 17);
     if (tall) {
-      text_at(40, y, 1, opts[size_t(i)].title, sel ? white : Rgb{200, 200, 210});
-      text_at(40, y + 12, 1, opts[size_t(i)].detail, grey);
+      text_at(40, y, 1, opts[size_t(i)].title, sel ? white : grey);
+      text_at(40, y + 12, 1, opts[size_t(i)].detail, sel ? Rgb{255, 214, 200} : grey);
     } else {
-      centered(y, 1, opts[size_t(i)].title, sel ? white : Rgb{200, 200, 210});
+      centered(y, 1, opts[size_t(i)].title, sel ? white : grey);
     }
     y += tall ? 36 : 20;
   }
-  centered(ch - 20, 1, hint, {120, 120, 140});
+  // A model for the highlighted choice, where the page leaves room.
+  Model m = Model::None;
+  float from = y;
+  switch (page_) {
+    case Page::Rule: m = cursor_ == 1 ? Model::Glove : Model::TwoGloves; break;
+    case Page::Pads: m = Model::Pad; from = std::max(y, 186.0f); break;
+    case Page::Host: case Page::Join: m = Model::Globe; break;
+    case Page::Code: m = Model::Bell; from = 172; break;
+    case Page::Online: m = cursor_ == 1 ? Model::Bell : Model::Globe; from = 236; break;
+    case Page::Problem: m = Model::Door; break;
+    default: break;
+  }
+  const float size = std::min(190.0f, ch - 42 - from);
+  if (size >= 60) look.model(m, cw / 2, from, size);
+  centered(ch - 20, 1, hint, grey);
 }
 
 }  // namespace apo

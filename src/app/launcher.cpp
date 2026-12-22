@@ -12,10 +12,38 @@ namespace apo {
 
 namespace {
 enum Item {
-  kOnePlayer, kTwoHere, kTwoOnline,  // these start playing
-  kGame, kRom, kWide, kAspect, kFilter, kBorder, kRunAhead, kVsync, kFullscreen,
-  kOverscan, kPunch, kFastInput, kPadCheck, kQuit, kCount
+  kOnePlayer, kTwoHere, kTwoOnline, kGame, kSettings, kQuit,  // main page
+  kRom, kWide, kAspect, kFilter, kBorder, kRunAhead, kVsync, kFullscreen,  // settings page
+  kOverscan, kPunch, kFastInput, kPadCheck, kBack, kCount
 };
+constexpr int kFirstSetting = kRom;
+
+struct Detail { Model model; const char* caption; };
+
+// The model and the explanation shown beside each option.
+Detail detail_of(int item, const Settings& s) {
+  switch (item) {
+    case kOnePlayer: return {Model::Glove, "You against everyone"};
+    case kTwoHere: return {Model::TwoGloves, "One career, take turns\nA controller each"};
+    case kTwoOnline: return {Model::Globe, "One career, two homes\nStart a game or join with a code"};
+    case kGame: return {s.game == GameVersion::GoldEdition ? Model::GoldCartridge : Model::Cartridge, "Left/Right: pick the game"};
+    case kSettings: return {Model::Gear, "Picture, controls and speed"};
+    case kQuit: return {Model::Door, "Leave the apartment"};
+    case kRom: return {Model::Chip, "Your own copy of the game\nOr drag it onto this window"};
+    case kWide: return {Model::WideTv, "Draws the arena to both edges"};
+    case kAspect: return {Model::PixelHeart, "TV: as wide as on an old set\nSquare: exact pixels"};
+    case kFilter: return {Model::CrtTv, "The look of an old screen"};
+    case kBorder: return {Model::Frame, "A frame around the picture\nWhen widescreen is off"};
+    case kRunAhead: return {Model::Stopwatch, "Hides the delay built into\nthe original game"};
+    case kVsync: return {Model::TornTv, "Off: lowest lag, but the\npicture may tear"};
+    case kFullscreen: return {Model::BigTv, "F11 also switches"};
+    case kOverscan: return {Model::OldTv, "The strips an old TV hid\nat the top and bottom"};
+    case kPunch: return {Model::PunchPad, "Which buttons throw the\nleft and right punch"};
+    case kFastInput: return {Model::Bolt, "Reads controllers directly\nfor the shortest delay"};
+    case kPadCheck: return {Model::Pad, "Measures how fast your\ncontroller reports"};
+    default: return {Model::Bell, "Back to the main menu"};
+  }
+}
 
 const char* filter_name(Filter f) {
   switch (f) {
@@ -27,9 +55,9 @@ const char* filter_name(Filter f) {
 
 const char* short_name(GameVersion v) {
   switch (v) {
-    case GameVersion::PunchOutUSA: return "Punch-Out!! (Mr. Dream)";
-    case GameVersion::GoldEdition: return "Punch-Out!! Gold Edition";
-    default: return "Mike Tyson's Punch-Out!!";
+    case GameVersion::PunchOutUSA: return "Mr. Dream";
+    case GameVersion::GoldEdition: return "Gold Edition";
+    default: return "Mike Tyson's";
   }
 }
 
@@ -41,7 +69,7 @@ GameVersion next_version(GameVersion v, int dir) {
 }
 
 std::string file_name(const std::string& p) {
-  if (p.empty()) return "(none - press Enter to choose)";
+  if (p.empty()) return "None: press Enter";
   return std::filesystem::path(p).filename().string();
 }
 }  // namespace
@@ -123,6 +151,10 @@ void Launcher::change(int item, int dir) {
 void Launcher::activate(int item) {
   if (item == kRom) {
     open_file_dialog();
+  } else if (item == kSettings) {
+    cursor_ = kFirstSetting;
+  } else if (item == kBack) {
+    cursor_ = kSettings;
   } else if (item == kTwoHere) {
     setup_.open_local();
   } else if (item == kTwoOnline) {
@@ -193,7 +225,7 @@ Launcher::Result Launcher::handle(const SDL_Event& e) {
       case SDL_GAMEPAD_BUTTON_DPAD_LEFT: key = 2; break;
       case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: key = 3; break;
       case SDL_GAMEPAD_BUTTON_SOUTH: case SDL_GAMEPAD_BUTTON_START: key = 4; break;
-      case SDL_GAMEPAD_BUTTON_EAST: if (setup_.is_open()) key = 5; break;
+      case SDL_GAMEPAD_BUTTON_EAST: if (setup_.is_open() || in_settings()) key = 5; break;
       default: break;
     }
   } else if (e.type == SDL_EVENT_DROP_FILE && e.drop.data) {
@@ -243,8 +275,12 @@ Launcher::Result Launcher::handle(const SDL_Event& e) {
   }
 
   switch (key) {
-    case 0: cursor_ = (cursor_ + kCount - 1) % kCount; break;
-    case 1: cursor_ = (cursor_ + 1) % kCount; break;
+    case 0: case 1: {
+      // Each page wraps around on its own.
+      const int first = in_settings() ? kFirstSetting : 0, n = in_settings() ? kCount - kFirstSetting : kFirstSetting;
+      cursor_ = first + (cursor_ - first + (key == 0 ? n - 1 : 1)) % n;
+      break;
+    }
     case 2: change(cursor_, -1); break;
     case 3: change(cursor_, 1); break;
     case 4:
@@ -261,7 +297,9 @@ Launcher::Result Launcher::handle(const SDL_Event& e) {
         activate(cursor_);
       }
       break;
-    case 5: return Result::Quit;
+    case 5:
+      if (in_settings()) { cursor_ = kSettings; break; }
+      return Result::Quit;
     default: break;
   }
   return Result::None;
@@ -283,6 +321,8 @@ std::string Launcher::pad_rate_text(SDL_JoystickID id) const {
   return buf;
 }
 
+bool Launcher::in_settings() const { return cursor_ >= kFirstSetting; }
+
 int Launcher::item_at(float wx, float wy) {
   int ww, wh, ow, oh;
   SDL_GetWindowSize(win_, &ww, &wh);
@@ -291,20 +331,15 @@ int Launcher::item_at(float wx, float wy) {
   float y = wy * float(oh) / float(wh) / menu_scale_;
   if (setup_.is_open()) return setup_.point(x, y) ? 0 : -1;
   if (x < item_x0_ || x > item_x1_) return -1;
-  for (int i = 0; i < kCount; ++i)
-    if (y >= item_y_[i] - 3 && y < item_y_[i] + 11) return i;
+  const int first = in_settings() ? kFirstSetting : 0, last = in_settings() ? kCount : kFirstSetting;
+  for (int i = first; i < last; ++i)
+    if (y >= item_y_[i] && y < item_y_[i] + item_h_) return i;
   return -1;
 }
 
 void Launcher::draw_controller_check() {
-  int w, h;
-  SDL_GetRenderOutputSize(ren_, &w, &h);
-  const float scale = h >= 1000 ? 3.0f : 2.0f;
-  const float cw = w / scale;
-  auto text = [&](float x, float y, const std::string& t, Uint8 r, Uint8 g, Uint8 b) {
-    SDL_SetRenderDrawColor(ren_, r, g, b, 255);
-    SDL_RenderDebugText(ren_, x, y, t.c_str());
-  };
+  const float cw = look_.width(), ch = look_.height();
+  auto text = [&](float x, float y, const std::string& t, Uint8 r, Uint8 g, Uint8 b) { look_.text(x, y, t, {r, g, b}); };
   text(32, 20, "CONTROLLER CHECK", 255, 214, 90);
   text(32, 36, "Move each left stick in fast circles to measure how often it reports.", 170, 170, 190);
   text(32, 48, std::string("Fast input path: ") + (s_.fast_input ? "On (raw input / HIDAPI, own thread)" : "Off"),
@@ -337,43 +372,23 @@ void Launcher::draw_controller_check() {
       "- On Steam Deck, Steam Input handles the controls; this check shows what reaches the game.",
   };
   for (const char* t : tips) { y += 12; text(32, y, t, 170, 170, 190); }
-  text((cw - 30 * 8) / 2, h / scale - 20, "Esc / B / Enter: back to menu", 120, 120, 140);
+  text((cw - 30 * 8) / 2, ch - 20, "Esc / B / Enter: back to menu", 120, 120, 140);
 }
 
 void Launcher::draw() {
-  int w, h;
-  SDL_GetRenderOutputSize(ren_, &w, &h);
-  const float scale = h >= 1000 ? 3.0f : 2.0f;
-  SDL_SetRenderLogicalPresentation(ren_, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED);
-  SDL_SetRenderScale(ren_, scale, scale);
-  SDL_SetRenderDrawColor(ren_, 12, 12, 24, 255);
-  SDL_RenderClear(ren_);
+  look_.begin();
+  menu_scale_ = look_.scale();
+  if (in_pad_check_) draw_controller_check();
+  else if (setup_.is_open()) setup_.draw(look_);
+  else draw_menu();
+  SDL_SetRenderScale(ren_, 1, 1);
+  SDL_RenderPresent(ren_);
+}
 
-  const float cw = w / scale;
-  auto text = [&](float x, float y, const std::string& t, Uint8 r, Uint8 g, Uint8 b) {
-    SDL_SetRenderDrawColor(ren_, r, g, b, 255);
-    SDL_RenderDebugText(ren_, x, y, t.c_str());
-  };
-  auto centered = [&](float y, const std::string& t, Uint8 r, Uint8 g, Uint8 b) {
-    text((cw - float(t.size()) * 8) / 2, y, t, r, g, b);
-  };
+void Launcher::draw_menu() {
+  const float cw = look_.width(), ch = look_.height();
+  const bool settings = in_settings();
 
-  if (in_pad_check_) {
-    draw_controller_check();
-    SDL_SetRenderScale(ren_, 1, 1);
-    SDL_RenderPresent(ren_);
-    return;
-  }
-
-  if (setup_.is_open()) {
-    menu_scale_ = scale;
-    setup_.draw(scale);
-    SDL_SetRenderScale(ren_, 1, 1);
-    SDL_RenderPresent(ren_);
-    return;
-  }
-
-  centered(10, "APARTMENT PUNCH-OUT", 255, 214, 90);
   if (native_checked_ != s_.game) {
     native_checked_ = s_.game;
     const char* base = SDL_GetBasePath();
@@ -382,66 +397,85 @@ void Launcher::draw() {
         std::filesystem::path(reinterpret_cast<const char8_t*>(
             (std::string(base ? base : "") + native_module_name(s_.game)).c_str())), ec);
   }
-  if (native_found_) centered(22, "native code ready for this game", 120, 220, 140);
-  else centered(22, "no native code for this game: using the interpreter", 150, 150, 170);
 
   auto onoff = [](bool v) { return std::string(v ? "On" : "Off"); };
-  const std::string labels[kCount] = {
-      "One player",
-      "Two players, same room    a controller each",
-      "Two players, online       start a game, or join with a code",
-      "Game        " + std::string(short_name(s_.game)),
-      "ROM file    " + file_name(s_.rom_for(s_.game)),
-      "Widescreen  " + onoff(s_.widescreen),
-      "Pixel shape " + std::string(s_.aspect == PixelAspect::Tv ? "TV (8:7)" : "Square"),
-      "Filter      " + std::string(filter_name(s_.filter)),
-      "Border      " + onoff(s_.border) + (s_.widescreen ? "  (shown when widescreen is off)" : ""),
-      "Run-ahead   " + std::to_string(s_.run_ahead) + (s_.run_ahead == 1 ? " frame" : " frames") +
-          "  (removes built-in input delay)",
-      "VSync       " + std::string(s_.vsync ? "On" : "Off (lowest lag, may tear)"),
-      "Fullscreen  " + onoff(s_.fullscreen),
-      "Overscan    " + std::string(s_.crop_overscan ? "Hidden, like a TV" : "Shown (all 240 lines)"),
-      "Punch keys  " + std::string(s_.punch_xa ? "X = left, A = right (Xbox)" : "A = left, B = right (NES layout)"),
-      "Fast input  " + std::string(s_.fast_input ? "On" : "Off") + "  (direct controller reads)",
-      "Controller check...",
-      "Quit",
+  struct Row { std::string name, value; };
+  const Row rows[kCount] = {
+      {"One player", ""},
+      {"Two players, same room", ""},
+      {"Two players, online", ""},
+      {"Game", short_name(s_.game)},
+      {"Settings", ""},
+      {"Quit", ""},
+      {"ROM file", file_name(s_.rom_for(s_.game))},
+      {"Widescreen", onoff(s_.widescreen)},
+      {"Pixel shape", s_.aspect == PixelAspect::Tv ? "TV (8:7)" : "Square"},
+      {"Filter", filter_name(s_.filter)},
+      {"Border", onoff(s_.border)},
+      {"Run-ahead", std::to_string(s_.run_ahead) + (s_.run_ahead == 1 ? " frame" : " frames")},
+      {"VSync", onoff(s_.vsync)},
+      {"Fullscreen", onoff(s_.fullscreen)},
+      {"Overscan", s_.crop_overscan ? "Hidden, like a TV" : "Shown, all 240 lines"},
+      {"Punch buttons", s_.punch_xa ? "X left, A right" : "A left, B right"},
+      {"Fast input", onoff(s_.fast_input)},
+      {"Controller check", ""},
+      {"Back", ""},
   };
-  menu_scale_ = scale;
-  item_x0_ = 24;
-  item_x1_ = cw - 24;
-  float y = 38;
-  for (int i = 0; i < kCount; ++i) {
-    bool sel = i == cursor_;
-    if (i == kOnePlayer || i == kGame) {
-      if (i == kGame) y += 5;
-      text(32, y, i == kGame ? "SETTINGS" : "PLAY", 255, 214, 90);
-      y += 13;
-    }
-    if (i == kQuit) y += 3;
+
+  // The menu keeps to a column on the left, the model has the right.
+  const float mid = cw / 2, left = std::max(24.0f, mid - 296), right = mid + 180;
+  item_x0_ = left;
+  item_x1_ = left + 372;
+  float y;
+  if (!settings) {
+    const float lw = std::min(330.0f, (ch - 214) * Look::kLogoShape);
+    look_.logo(left + 180, 12, lw);
+    y = 12 + lw / Look::kLogoShape + 12;
+    item_h_ = 23;
+  } else {
+    look_.logo(left + 62, 10, 124);
+    look_.text(left + 146, 30, "SETTINGS", Look::kGold, look_.crisp(2));
+    y = 68;
+    item_h_ = 18;
+  }
+  const float k = settings ? 1 : look_.crisp(1.5f);
+  const float top = y;
+  for (int i = settings ? kFirstSetting : 0; i < (settings ? int(kCount) : kFirstSetting); ++i) {
+    const bool sel = i == cursor_;
     item_y_[i] = y;
-    if (sel) {
-      SDL_SetRenderDrawColor(ren_, 50, 50, 90, 255);
-      SDL_FRect r{24, y - 3, cw - 48, 14};
-      SDL_RenderFillRect(ren_, &r);
+    const float ty = y + (item_h_ - 8 * k) / 2;
+    if (sel) look_.bar(left, y + 1, 360, item_h_ - 3);
+    look_.text(left + 14, ty, rows[i].name, sel ? Look::kWhite : Look::kSoft, k);
+    if (!rows[i].value.empty()) {
+      // Long file names are cut to stay inside the bar.
+      const float vx = settings ? left + 136 : left + 14 + float(rows[i].name.size() + 2) * 8 * k;
+      std::string v = rows[i].value;
+      const size_t room = size_t((left + 356 - vx) / (settings ? 8 : 8 * k));
+      if (v.size() > room) v = v.substr(0, room - 2) + "..";
+      look_.text(vx, ty, v, sel ? Look::Rgb{255, 226, 120} : Look::kGold, k);
     }
-    text(32, y, (sel ? "> " : "  ") + labels[i], sel ? 255 : 200, sel ? 255 : 200, sel ? 255 : 210);
-    y += 14;
+    y += item_h_;
   }
-  {
-    std::string pad_line = "No controller input yet - press a button or move a stick";
-    if (SDL_Gamepad* p = last_pad_ ? SDL_GetGamepadFromID(last_pad_) : nullptr) {
-      std::string rate = pad_rate_text(last_pad_);
-      pad_line = std::string(SDL_GetGamepadName(p) ? SDL_GetGamepadName(p) : "Controller") + ": " +
-                 (rate.empty() ? "move the left stick to measure its report rate" : rate);
-    }
-    centered(h / scale - 48, pad_line, 150, 190, 230);
+
+  const Detail d = detail_of(cursor_, s_);
+  const float from = settings ? top + 14 : ch * 0.14f;
+  const float size = std::min(230.0f, ch - 84 - from);
+  look_.model(d.model, right, from, settings ? std::min(size, 190.0f) : size, d.caption);
+
+  std::string line;
+  Look::Rgb c = Look::kDim;
+  if (!status_.empty()) { line = status_; c = Look::kGood; }
+  else if (s_.rom_for(s_.game).empty()) { line = "Drag your ROM for this game onto the window"; c = Look::kGold; }
+  else if (SDL_Gamepad* p = last_pad_ ? SDL_GetGamepadFromID(last_pad_) : nullptr) {
+    const std::string rate = pad_rate_text(last_pad_);
+    line = std::string(SDL_GetGamepadName(p) ? SDL_GetGamepadName(p) : "Controller") + ": " +
+           (rate.empty() ? "move the left stick to measure it" : rate);
+  } else {
+    line = native_found_ ? "Native code ready" : "No native code for this game: using the interpreter";
   }
-  centered(h / scale - 20, "Up/Down: move   Left/Right: change   A/Enter/click: select   Esc: quit",
-           120, 120, 140);
-  if (!status_.empty()) centered(h / scale - 34, status_, 120, 220, 140);
-  else centered(h / scale - 34, "Drag a ROM onto this window to add it", 120, 120, 140);
-  SDL_SetRenderScale(ren_, 1, 1);
-  SDL_RenderPresent(ren_);
+  look_.centered(mid, ch - 48, line, c);
+  look_.centered(mid, ch - 20, settings ? "Up/Down: move   Left/Right: change   B/Esc: back"
+                                        : "Up/Down: move   A/Enter/click: choose   Esc: quit", Look::kSoft);
 }
 
 }  // namespace apo

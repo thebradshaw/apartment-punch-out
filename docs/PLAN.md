@@ -41,6 +41,7 @@ Agreed 2026-12-17.
 - One shared career. Player modes: 1 player; 2 players swapping after every win
   and loss; 2 players swapping only after a loss
 - [x] Local hot-seat with the three modes
+- [x] Launcher look: original logo (tools/make_logo.py), a low poly model per option, settings page
 - [x] Guided setup in the launcher (who, when to swap, controllers or code)
 - [x] Online through the Excite Truck project's Cloudflare relay: the player
   whose turn it is runs the game with no added delay and streams the buttons;
