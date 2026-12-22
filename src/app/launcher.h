@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "app/player_setup.h"
 #include "app/settings.h"
 
 namespace apo {
@@ -15,7 +16,8 @@ class Launcher {
  public:
   enum class Result { None, Start, Quit };
 
-  Launcher(SDL_Window* win, SDL_Renderer* ren, Settings& s) : win_(win), ren_(ren), s_(s) {}
+  Launcher(SDL_Window* win, SDL_Renderer* ren, Settings& s, OnlineSession& online)
+      : win_(win), ren_(ren), s_(s), setup_(ren, s, online) {}
 
   // Handles one event; returns Start or Quit when the menu is done.
   Result handle(const SDL_Event& e);
@@ -27,6 +29,7 @@ class Launcher {
   void scan_for_roms();
 
   const std::string& status() const { return status_; }
+  PlayerSetup& setup() { return setup_; }
 
  private:
   void change(int item, int dir);
@@ -39,6 +42,7 @@ class Launcher {
   SDL_Window* win_;
   SDL_Renderer* ren_;
   Settings& s_;
+  PlayerSetup setup_;
   int cursor_ = 0;
   bool in_pad_check_ = false;
   // Menu layout from the last draw, for the mouse (render pixels / scale).
@@ -49,7 +53,7 @@ class Launcher {
   // Most recent controller seen, for the report-rate line on the main menu.
   SDL_JoystickID last_pad_ = 0;
   std::string pad_rate_text(SDL_JoystickID id) const;
-  int item_at(float wx, float wy) const;
+  int item_at(float wx, float wy);
   std::vector<SDL_Gamepad*> check_pads_;
   // Recent event times per controller, to estimate how often it reports.
   std::map<SDL_JoystickID, std::vector<Uint64>> pad_times_;

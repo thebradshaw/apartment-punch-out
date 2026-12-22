@@ -49,6 +49,7 @@ void Settings::load() {
     else if (k == "punch_xa") punch_xa = n;
     else if (k == "crop_overscan") crop_overscan = n;
     else if (k == "fast_input") fast_input = n;
+    else if (k == "server" && !v.empty()) server = v;
   }
   if (game == GameVersion::Unknown) game = GameVersion::MikeTysonRev1;
 }
@@ -60,6 +61,7 @@ void Settings::save() const {
     << "\nfilter=" << int(filter) << "\nborder=" << border << "\nrun_ahead=" << run_ahead
     << "\nvsync=" << vsync << "\nfullscreen=" << fullscreen << "\npunch_xa=" << punch_xa
     << "\nfast_input=" << fast_input << "\ncrop_overscan=" << crop_overscan << "\n";
+  if (server != kDefaultServer) f << "server=" << server << "\n";
 }
 
 }  // namespace apo

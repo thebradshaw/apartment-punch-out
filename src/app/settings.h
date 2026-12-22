@@ -32,6 +32,9 @@ struct Settings {
   // Read controllers through raw input / HIDAPI on their own thread.
   // Applied when the program starts.
   bool fast_input = true;
+  // Online play meets at this relay (the one the Excite Truck port uses).
+  std::string server = kDefaultServer;
+  static constexpr const char* kDefaultServer = "wss://excite-netplay.bradshawyt.workers.dev";
 
   std::string& rom_for(GameVersion v);
   const std::string& rom_for(GameVersion v) const;

@@ -10,6 +10,7 @@ namespace apo {
 enum class GameVersion { Unknown, PunchOutUSA, MikeTysonRev1, GoldEdition };
 
 const char* version_name(GameVersion v);
+GameVersion version_from_sha1(const std::string& sha1);
 
 struct Cartridge {
   int mapper = 0;

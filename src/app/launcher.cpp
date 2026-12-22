@@ -13,7 +13,7 @@ namespace apo {
 namespace {
 enum Item {
   kGame, kRom, kPlayers, kWide, kAspect, kFilter, kBorder, kRunAhead, kVsync, kFullscreen,
-  kOverscan, kPunch, kFastInput, kPadCheck, kStart, kQuit, kCount
+  kOverscan, kPunch, kFastInput, kPadCheck, kStartGame, kQuit, kCount
 };
 
 const char* filter_name(Filter f) {
@@ -98,7 +98,6 @@ void Launcher::open_file_dialog() {
 void Launcher::change(int item, int dir) {
   switch (item) {
     case kGame: s_.game = next_version(s_.game, dir); break;
-    case kPlayers: s_.players = PlayerMode((int(s_.players) + dir + 3) % 3); break;
     case kWide: s_.widescreen = !s_.widescreen; break;
     case kAspect: s_.aspect = s_.aspect == PixelAspect::Tv ? PixelAspect::Square : PixelAspect::Tv; break;
     case kFilter: s_.filter = Filter((int(s_.filter) + dir + 3) % 3); break;
@@ -123,6 +122,8 @@ void Launcher::change(int item, int dir) {
 void Launcher::activate(int item) {
   if (item == kRom) {
     open_file_dialog();
+  } else if (item == kPlayers) {
+    setup_.open();
   } else if (item == kPadCheck) {
     in_pad_check_ = true;
     pad_times_.clear();
@@ -189,16 +190,19 @@ Launcher::Result Launcher::handle(const SDL_Event& e) {
       case SDL_GAMEPAD_BUTTON_DPAD_LEFT: key = 2; break;
       case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: key = 3; break;
       case SDL_GAMEPAD_BUTTON_SOUTH: case SDL_GAMEPAD_BUTTON_START: key = 4; break;
+      case SDL_GAMEPAD_BUTTON_EAST: if (setup_.is_open()) key = 5; break;
       default: break;
     }
   } else if (e.type == SDL_EVENT_DROP_FILE && e.drop.data) {
     accept_rom(e.drop.data);
   } else if (e.type == SDL_EVENT_MOUSE_MOTION) {
     int i = item_at(e.motion.x, e.motion.y);
-    if (i >= 0) cursor_ = i;
+    if (i >= 0 && !setup_.is_open()) cursor_ = i;
   } else if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
     int i = item_at(e.button.x, e.button.y);
-    if (i >= 0) {
+    if (setup_.is_open()) {
+      if (i >= 0 && e.button.button == SDL_BUTTON_LEFT) key = 4;
+    } else if (i >= 0) {
       cursor_ = i;
       if (e.button.button == SDL_BUTTON_LEFT) key = 4;
       else if (e.button.button == SDL_BUTTON_RIGHT) key = 2;
@@ -229,13 +233,19 @@ Launcher::Result Launcher::handle(const SDL_Event& e) {
     }
   }
 
+  if (setup_.is_open()) {
+    PlayerSetup::Result r = setup_.handle(e, key);
+    if (r == PlayerSetup::Result::None) r = setup_.tick();
+    return r == PlayerSetup::Result::Start ? Result::Start : Result::None;
+  }
+
   switch (key) {
     case 0: cursor_ = (cursor_ + kCount - 1) % kCount; break;
     case 1: cursor_ = (cursor_ + 1) % kCount; break;
     case 2: change(cursor_, -1); break;
     case 3: change(cursor_, 1); break;
     case 4:
-      if (cursor_ == kStart) {
+      if (cursor_ == kStartGame) {
         if (s_.rom_for(s_.game).empty()) { status_ = "Choose a ROM for this game first."; cursor_ = kRom; }
         else return Result::Start;
       } else if (cursor_ == kQuit) {
@@ -266,12 +276,13 @@ std::string Launcher::pad_rate_text(SDL_JoystickID id) const {
   return buf;
 }
 
-int Launcher::item_at(float wx, float wy) const {
+int Launcher::item_at(float wx, float wy) {
   int ww, wh, ow, oh;
   SDL_GetWindowSize(win_, &ww, &wh);
   SDL_GetRenderOutputSize(ren_, &ow, &oh);
   float x = wx * float(ow) / float(ww) / menu_scale_;
   float y = wy * float(oh) / float(wh) / menu_scale_;
+  if (setup_.is_open()) return setup_.point(x, y) ? 0 : -1;
   if (x < item_x0_ || x > item_x1_) return -1;
   for (int i = 0; i < kCount; ++i)
     if (y >= item_y_[i] - 3 && y < item_y_[i] + 11) return i;
@@ -347,13 +358,22 @@ void Launcher::draw() {
     return;
   }
 
+  if (setup_.is_open()) {
+    menu_scale_ = scale;
+    setup_.draw(scale);
+    SDL_SetRenderScale(ren_, 1, 1);
+    SDL_RenderPresent(ren_);
+    return;
+  }
+
   centered(10, "APARTMENT PUNCH-OUT", 255, 214, 90);
   if (native_checked_ != s_.game) {
     native_checked_ = s_.game;
     const char* base = SDL_GetBasePath();
     std::error_code ec;
     native_found_ = std::filesystem::exists(
-        std::filesystem::u8path(std::string(base ? base : "") + native_module_name(s_.game)), ec);
+        std::filesystem::path(reinterpret_cast<const char8_t*>(
+            (std::string(base ? base : "") + native_module_name(s_.game)).c_str())), ec);
   }
   if (native_found_) centered(22, "native code ready for this game", 120, 220, 140);
   else centered(22, "no native code for this game: using the interpreter", 150, 150, 170);
@@ -365,7 +385,7 @@ void Launcher::draw() {
       "Players     " + std::string(s_.players == PlayerMode::Single ? "1 player"
                                    : s_.players == PlayerMode::SwapEveryFight
                                        ? "2 players, swap after every win and loss"
-                                       : "2 players, swap only after a loss"),
+                                       : "2 players, swap only after a loss") + "  (change / online...)",
       "Widescreen  " + onoff(s_.widescreen),
       "Pixel shape " + std::string(s_.aspect == PixelAspect::Tv ? "TV (8:7)" : "Square"),
       "Filter      " + std::string(filter_name(s_.filter)),
@@ -387,7 +407,7 @@ void Launcher::draw() {
   float y = 42;
   for (int i = 0; i < kCount; ++i) {
     bool sel = i == cursor_;
-    if (i == kStart) y += 8;
+    if (i == kStartGame) y += 8;
     item_y_[i] = y;
     if (sel) {
       SDL_SetRenderDrawColor(ren_, 50, 50, 90, 255);

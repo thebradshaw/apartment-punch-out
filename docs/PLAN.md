@@ -41,8 +41,10 @@ Agreed 2026-12-17.
 - One shared career. Player modes: 1 player; 2 players swapping after every win
   and loss; 2 players swapping only after a loss
 - [x] Local hot-seat with the three modes
-- [ ] Online, on the same Cloudflare-style infrastructure
-  as the Excite Truck project
+- [x] Guided setup in the launcher (who, when to swap, controllers or code)
+- [x] Online through the Excite Truck project's Cloudflare relay: the player
+  whose turn it is runs the game with no added delay and streams the buttons;
+  the other copy follows. Rejoin and late join by code
 
 ## 4. Later: 3D mode
 - Voxel mode in the style of 3dSen, built from the player's ROM graphics

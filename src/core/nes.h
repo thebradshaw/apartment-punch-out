@@ -69,6 +69,10 @@ class Nes : public Bus {
   // refused for any other. Returns false and fills err on failure.
   bool save_file(const std::string& path, std::string& err);
   bool load_file(const std::string& path, std::string& err);
+  // The same as bytes in memory. Compact ones (about 13 KB) are for sending
+  // to another player.
+  std::vector<uint8_t> save_bytes(bool compact);
+  bool load_bytes(const std::vector<uint8_t>& data, bool compact, std::string& err);
 
   // Audio produced since the last call, mono float at the chosen rate.
   void set_sample_rate(double rate) { apu_->set_sample_rate(rate); }

@@ -14,13 +14,23 @@ class Archive {
   explicit Archive(bool loading) : loading_(loading) {}
   Archive(const std::vector<uint8_t>& data) : loading_(true), data_(data) {}
 
+  // Compact states leave out the last picture, which the next frame redraws.
+  // Used to send the game to another player.
+  bool compact = false;
+
   bool loading() const { return loading_; }
   const std::vector<uint8_t>& data() const { return data_; }
 
   template <typename T>
   void io(T& v) {
     static_assert(std::is_arithmetic_v<T> || std::is_enum_v<T>, "scalar fields only");
-    bytes(&v, sizeof v);
+    if constexpr (std::is_same_v<T, bool>) {
+      uint8_t b = v ? 1 : 0;
+      bytes(&b, 1);
+      v = b != 0;
+    } else {
+      bytes(&v, sizeof v);
+    }
   }
   template <typename T, size_t N>
   void io(T (&arr)[N]) {

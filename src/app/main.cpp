@@ -84,14 +84,25 @@ void draw_border(SDL_Renderer* ren, const SDL_FRect& game, int w, int h) {
 
 // Whose turn it is, in the bottom right corner between fights, so nobody
 // misses the change.
-void draw_turn_label(SDL_Renderer* ren, const TurnTracker& turns, int ww, int wh) {
+void draw_label(SDL_Renderer* ren, const std::string& text, int player, int ww, int wh);
+
+void draw_turn_label(SDL_Renderer* ren, const TurnTracker& turns, const OnlineSession& online, int ww, int wh) {
   const std::string who = "PLAYER " + std::to_string(turns.player() + 1);
-  const std::string text = turns.just_switched() ? "SWITCHING TO " + who : who + "'S TURN";
+  std::string text = turns.just_switched() ? "SWITCHING TO " + who : who + "'S TURN";
+  if (online.active() && online.my_turn()) text += " (YOU)";
+  draw_label(ren, text, turns.player(), ww, wh);
+}
+
+// Player 1's labels are red and player 2's green, bottom right. Notices
+// (player -1) are blue, top centre.
+void draw_label(SDL_Renderer* ren, const std::string& text, int player, int ww, int wh) {
   const float k = std::max(1.0f, std::floor(float(wh) / 240.0f));
   const float w = 8 * float(text.size()) + 12, h = 16;
   SDL_SetRenderScale(ren, k, k);
-  const SDL_FRect box{float(ww) / k - w - 6, float(wh) / k - h - 6, w, h};
-  if (turns.player() == 0) SDL_SetRenderDrawColor(ren, 176, 36, 28, 255);
+  const SDL_FRect box = player < 0 ? SDL_FRect{(float(ww) / k - w) / 2, 6, w, h}
+                                   : SDL_FRect{float(ww) / k - w - 6, float(wh) / k - h - 6, w, h};
+  if (player < 0) SDL_SetRenderDrawColor(ren, 36, 44, 110, 255);
+  else if (player == 0) SDL_SetRenderDrawColor(ren, 176, 36, 28, 255);
   else SDL_SetRenderDrawColor(ren, 0, 110, 70, 255);
   SDL_RenderFillRect(ren, &box);
   SDL_SetRenderDrawColor(ren, 255, 255, 255, 255);
@@ -102,10 +113,12 @@ void draw_turn_label(SDL_Renderer* ren, const TurnTracker& turns, int ww, int wh
 
 class Game {
  public:
-  Game(SDL_Window* win, SDL_Renderer* ren, Settings& s) : win_(win), ren_(ren), s_(s) {}
+  Game(SDL_Window* win, SDL_Renderer* ren, Settings& s, OnlineSession& online)
+      : win_(win), ren_(ren), s_(s), online_(online) {}
   ~Game() { stop(); }
 
-  bool start(std::string& err) {
+  bool start(const Controls& controls, std::string& err) {
+    controls_ = controls;
     if (!nes_.load(s_.rom_for(s_.game), err)) return false;
     // Use the recompiled code when its module is beside the program. Without
     // one the interpreter runs the game, with the same result.
@@ -114,6 +127,7 @@ class Game {
     nes_.use_native(std::string(base ? base : "") + native_module_name(nes_.cart().version), module_err);
     nes_.set_sample_rate(kRate);
     turns_.start(s_.players);
+    if (online_.active() && !online_.attach(nes_, turns_, err)) return false;
     SDL_AudioSpec spec{SDL_AUDIO_F32, 1, kRate};
     audio_ = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
     audio_started_ = false;
@@ -155,6 +169,7 @@ class Game {
     }
   }
   void load_state() {
+    if (online_.active()) { flash_title("Loading a state is off in online games"); return; }
     if (last_state_.empty()) { flash_title("No state saved yet this session (F5 saves)"); return; }
     std::string err;
     const bool ok = nes_.load_file(last_state_, err);
@@ -167,6 +182,7 @@ class Game {
   }
 
   void stop() {
+    online_.leave();
     if (audio_) SDL_DestroyAudioStream(audio_);
     audio_ = nullptr;
     if (tex_) SDL_DestroyTexture(tex_);
@@ -193,11 +209,13 @@ class Game {
       title_reset_ms_ = 0;
       SDL_SetWindowTitle(win_, title().c_str());
     }
+    online_.update();
     if (now >= next_) {
       next_ += period;
       if (now > next_ + period * 6) next_ = now + period;  // resync after a stall
       SDL_PumpEvents();
-      run_one_frame(read_player(pads));
+      if (online_.active()) run_online(pads);
+      else run_one_frame(read_player(pads));
     }
     present();
   }
@@ -210,19 +228,35 @@ class Game {
   // whose turn it is has control: the first pad or the keyboard for player 1,
   // the second pad for player 2. With fewer than two pads they share.
   uint8_t read_player(SDL_Gamepad* const pads[2]) const {
-    if (!turns_.two_players() || !pads[1])
-      return read_keyboard() | read_gamepad(pads[0], s_.punch_xa) | read_gamepad(pads[1], s_.punch_xa);
-    if (turns_.player() == 0) return read_keyboard() | read_gamepad(pads[0], s_.punch_xa);
-    return read_gamepad(pads[1], s_.punch_xa);
+    const bool own_each = pads[1] || controls_.keyboard == 1;
+    if (!turns_.two_players() || !own_each) return read_all(pads);
+    const int p = turns_.player();
+    return uint8_t((controls_.keyboard == p ? read_keyboard() : 0) | read_gamepad(pads[p], s_.punch_xa));
+  }
+  uint8_t read_all(SDL_Gamepad* const pads[2]) const {
+    return read_keyboard() | read_gamepad(pads[0], s_.punch_xa) | read_gamepad(pads[1], s_.punch_xa);
+  }
+
+  // Online, everything plugged in here belongs to the one player here.
+  void run_online(SDL_Gamepad* const pads[2]) {
+    const uint8_t local = read_all(pads);
+    for (int i = 0; i < 3; ++i) {
+      uint8_t use = 0;
+      if (!online_.begin_frame(local, use)) return;
+      run_one_frame(use);
+      if (!online_.behind()) return;
+    }
   }
 
   void run_one_frame(uint8_t buttons) {
     nes_.set_buttons(0, buttons);
     nes_.run_frame();
     turns_.update(nes_.ram());
+    online_.end_frame();
     pcm_.clear();
     nes_.take_audio(pcm_);
-    if (s_.run_ahead > 0) {
+    // Watching the other player needs no run-ahead: there is no input to hide.
+    if (s_.run_ahead > 0 && (!online_.active() || online_.my_turn())) {
       // Run ahead: keep the real state, show what the game will draw
       // run_ahead frames from now with the same input, then rewind.
       nes_.save(snap_);
@@ -283,13 +317,20 @@ class Game {
       if (s_.border && !s_.widescreen) draw_border(ren_, dst, ww, wh);
       SDL_RenderTexture(ren_, tex_, nullptr, &dst);
     }
-    if (turns_.two_players() && turns_.between_fights()) draw_turn_label(ren_, turns_, ww, wh);
+    if (turns_.two_players() && turns_.between_fights()) draw_turn_label(ren_, turns_, online_, ww, wh);
+    else if (online_.active() && !online_.my_turn()) draw_label(ren_, "WATCHING PLAYER " + std::to_string(turns_.player() + 1), turns_.player(), ww, wh);
+    if (online_.active()) {
+      const std::string note = online_.notice();
+      if (!note.empty()) draw_label(ren_, note, -1, ww, wh);
+    }
     SDL_RenderPresent(ren_);
   }
 
   SDL_Window* win_;
   SDL_Renderer* ren_;
   Settings& s_;
+  OnlineSession& online_;
+  Controls controls_;
   Nes nes_;
   Nes::Snapshot snap_;
   TurnTracker turns_, saved_turns_;
@@ -338,13 +379,29 @@ int main(int argc, char** argv) {
   }
   if (settings.fullscreen) SDL_SetWindowFullscreen(win, true);
 
-  Launcher launcher(win, ren, settings);
+  OnlineSession online;
+  Launcher launcher(win, ren, settings, online);
   launcher.scan_for_roms();
   if (argc > 1) launcher.accept_rom(argv[1]);  // dragged onto the program
 
   SDL_Gamepad* pads[2] = {};
-  Game game(win, ren, settings);
+  Game game(win, ren, settings, online);
   bool in_game = false, running = true;
+
+  auto start_game = [&] {
+    std::string err;
+    // Give each player the controller they picked.
+    const Controls& c = launcher.setup().controls();
+    if (c.chosen && !online.active()) {
+      const auto id = [&](int i) { return pads[i] ? SDL_GetGamepadID(pads[i]) : 0; };
+      if ((c.pad[0] && c.pad[0] == id(1)) || (c.pad[1] && c.pad[1] == id(0))) std::swap(pads[0], pads[1]);
+    }
+    if (game.start(c, err)) in_game = true;
+    else {
+      online.leave();
+      SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Apartment Punch-Out", err.c_str(), win);
+    }
+  };
 
   while (running) {
     SDL_Event e;
@@ -384,9 +441,7 @@ int main(int argc, char** argv) {
         Launcher::Result r = launcher.handle(e);
         if (r == Launcher::Result::Quit) running = false;
         if (r == Launcher::Result::Start) {
-          std::string err;
-          if (game.start(err)) in_game = true;
-          else SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Apartment Punch-Out", err.c_str(), win);
+          start_game();
         }
       }
     }
@@ -395,7 +450,8 @@ int main(int argc, char** argv) {
       game.update(pads);
     } else {
       SDL_Event none{};
-      launcher.handle(none);  // pick up a file chosen in the dialog
+      // Picks up a file chosen in the dialog, and an online game starting.
+      if (launcher.handle(none) == Launcher::Result::Start) start_game();
       launcher.draw();
       SDL_Delay(8);
     }

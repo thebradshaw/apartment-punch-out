@@ -196,8 +196,9 @@ constexpr char kStateMagic[4] = {'A', 'P', 'O', 'S'};
 constexpr uint32_t kStateVersion = 1;
 }  // namespace
 
-bool Nes::save_file(const std::string& path, std::string& err) {
+std::vector<uint8_t> Nes::save_bytes(bool compact) {
   Archive a(false);
+  a.compact = compact;
   char magic[4] = {kStateMagic[0], kStateMagic[1], kStateMagic[2], kStateMagic[3]};
   a.bytes(magic, 4);
   uint32_t version = kStateVersion;
@@ -210,18 +211,27 @@ bool Nes::save_file(const std::string& path, std::string& err) {
   apu_->serialize(a);
   mapper_->serialize(a);
   a.io(ram_); a.io(pad_state_); a.io(pad_shift_); a.io(strobe_); a.io(dma_stall_);
+  return a.data();
+}
+
+bool Nes::save_file(const std::string& path, std::string& err) {
+  const std::vector<uint8_t> data = save_bytes(false);
   std::ofstream f(path, std::ios::binary);
   if (!f) { err = "Cannot write " + path; return false; }
-  f.write(reinterpret_cast<const char*>(a.data().data()), std::streamsize(a.data().size()));
+  f.write(reinterpret_cast<const char*>(data.data()), std::streamsize(data.size()));
   return bool(f);
 }
 
 bool Nes::load_file(const std::string& path, std::string& err) {
   std::ifstream f(path, std::ios::binary);
   if (!f) { err = "Cannot open " + path; return false; }
-  std::vector<uint8_t> data((std::istreambuf_iterator<char>(f)), {});
+  return load_bytes(std::vector<uint8_t>((std::istreambuf_iterator<char>(f)), {}), false, err);
+}
+
+bool Nes::load_bytes(const std::vector<uint8_t>& data, bool compact, std::string& err) {
   try {
     Archive a(data);
+    a.compact = compact;
     char magic[4];
     a.bytes(magic, 4);
     if (std::memcmp(magic, kStateMagic, 4) != 0) { err = "Not a save state"; return false; }
@@ -240,6 +250,7 @@ bool Nes::load_file(const std::string& path, std::string& err) {
       apu_->serialize(a);
       mapper_->serialize(a);
       a.io(ram_); a.io(pad_state_); a.io(pad_shift_); a.io(strobe_); a.io(dma_stall_);
+      if (dma_stall_ < 0 || dma_stall_ > 1024) throw std::runtime_error("save state is damaged");
     } catch (...) {
       load(backup);
       throw;

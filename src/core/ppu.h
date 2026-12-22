@@ -83,6 +83,13 @@ class Ppu {
     a.io(dot_); a.io(line_); a.io(odd_); a.io(frame_done_); a.io(frame_count_); a.io(nmi_line_);
     for (auto& s : line_spr_) { a.io(s.x); a.io(s.attr); a.io(s.lo); a.io(s.hi); a.io(s.zero); }
     a.io(line_spr_count_);
+    if (a.loading()) {
+      // Files and network data may be damaged; these are used as positions.
+      if (dot_ < 0 || dot_ > 340 || line_ < 0 || line_ > 261 || line_spr_count_ < 0 || line_spr_count_ > 8)
+        throw std::runtime_error("save state is damaged");
+      fine_x_ &= 7;
+    }
+    if (a.compact) return;
     a.io(frame_); a.io(bg_frame_); a.io(left_clip_); a.io(line_fx_); a.io(line_fy_);
   }
 

@@ -28,6 +28,29 @@ target_link_libraries(apo_core PUBLIC ${CMAKE_DL_LIBS})
 add_executable(apo_headless src/headless/main.cpp)
 target_link_libraries(apo_headless PRIVATE apo_core)
 
+# Online play: WebSocket client, room protocol and a local relay for tests.
+find_package(Threads REQUIRED)
+add_library(apo_netplay STATIC
+  netplay/src/connection.cpp netplay/src/protocol.cpp netplay/src/relay_server.cpp netplay/src/ws_util.cpp)
+target_include_directories(apo_netplay PUBLIC netplay/include)
+target_link_libraries(apo_netplay PUBLIC Threads::Threads)
+if(WIN32)
+  target_link_libraries(apo_netplay PUBLIC ws2_32 winhttp iphlpapi)
+else()
+  # Static mbed TLS for wss://, so the Steam Deck needs nothing installed.
+  find_library(MBEDTLS_LIB NAMES libmbedtls.a)
+  find_library(MBEDX509_LIB NAMES libmbedx509.a)
+  find_library(MBEDCRYPTO_LIB NAMES libmbedcrypto.a)
+  if(MBEDTLS_LIB AND MBEDX509_LIB AND MBEDCRYPTO_LIB)
+    target_link_libraries(apo_netplay PRIVATE ${MBEDTLS_LIB} ${MBEDX509_LIB} ${MBEDCRYPTO_LIB})
+    target_compile_definitions(apo_netplay PRIVATE NETPLAY_HAVE_MBEDTLS=1)
+  else()
+    message(WARNING "mbed TLS not found (libmbedtls-dev): online play won't work in this build")
+  endif()
+endif()
+add_library(apo_online STATIC src/app/online.cpp src/app/turns.cpp)
+target_link_libraries(apo_online PUBLIC apo_core apo_netplay)
+
 if(APO_BUILD_APP)
   find_package(SDL3 CONFIG QUIET)
   if(NOT SDL3_FOUND)
@@ -44,12 +67,12 @@ if(APO_BUILD_APP)
   add_executable(apartment_punch_out WIN32
     src/app/main.cpp src/app/settings.cpp src/app/video.cpp src/app/widescreen.cpp
   src/app/ring.cpp
-  src/app/turns.cpp src/app/launcher.cpp)
+  src/app/launcher.cpp src/app/player_setup.cpp)
   target_include_directories(apartment_punch_out PRIVATE src)
   if(WIN32)
     target_sources(apartment_punch_out PRIVATE assets/app.rc)  # exe icon
   endif()
-  target_link_libraries(apartment_punch_out PRIVATE apo_core SDL3::SDL3)
+  target_link_libraries(apartment_punch_out PRIVATE apo_online SDL3::SDL3)
 endif()
 
 add_executable(apo_state_test tests/state_test.cpp)
@@ -101,3 +124,7 @@ if(APO_RECOMP_TEST)
   enable_testing()
   add_test(NAME recompiler COMMAND apo_native_test "${t}/selftest.rom" $<TARGET_FILE:apo_selftest> 600)
 endif()
+
+# Two copies of the game and a relay in one process. Needs a ROM.
+add_executable(apo_online_test tests/online_test.cpp)
+target_link_libraries(apo_online_test PRIVATE apo_online)

@@ -49,6 +49,9 @@ class Apu {
     a.io(dmc_.silence); a.io(dmc_.has_buf); a.io(dmc_.buf);
     a.io(five_step_); a.io(irq_inhibit_); a.io(frame_irq_); a.io(dmc_irq_); a.io(frame_cycle_); a.io(odd_);
     a.io(stall_);
+    if (a.loading() && (p1_.duty > 3 || p2_.duty > 3 || p1_.seq > 7 || p2_.seq > 7 || p1_.sweep_shift > 7 ||
+                        p2_.sweep_shift > 7 || tri_.seq > 31 || stall_ < 0 || stall_ > 64))
+      throw std::runtime_error("save state is damaged");
   }
 
  private:

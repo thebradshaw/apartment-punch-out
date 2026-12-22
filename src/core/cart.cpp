@@ -27,6 +27,12 @@ const char* version_name(GameVersion v) {
   }
 }
 
+GameVersion version_from_sha1(const std::string& sha1) {
+  for (const auto& k : kKnown)
+    if (sha1 == k.sha1) return k.version;
+  return GameVersion::Unknown;
+}
+
 bool load_cartridge(const std::string& path, Cartridge& out, std::string& err) {
   std::ifstream f(path, std::ios::binary);
   if (!f) { err = "Cannot open " + path; return false; }
@@ -46,9 +52,7 @@ bool load_cartridge(const std::string& path, Cartridge& out, std::string& err) {
   out.prg.assign(data.begin() + off, data.begin() + off + prg_size);
   out.chr.assign(data.begin() + off + prg_size, data.begin() + off + prg_size + chr_size);
   out.sha1 = sha1_hex(data.data() + off, prg_size + chr_size);
-  out.version = GameVersion::Unknown;
-  for (const auto& k : kKnown)
-    if (out.sha1 == k.sha1) out.version = k.version;
+  out.version = version_from_sha1(out.sha1);
 
   // Dumps of the Gold cartridge are often labelled mapper 10 (MMC4), but the
   // board has an MMC2: its reset vector is only code under MMC2 banking.

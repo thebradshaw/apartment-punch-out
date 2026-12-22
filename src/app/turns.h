@@ -1,6 +1,8 @@
 #pragma once
 #include <cstdint>
 
+#include "core/archive.h"
+
 namespace apo {
 
 enum class PlayerMode {
@@ -26,6 +28,12 @@ class TurnTracker {
   bool between_fights() const { return !fighting_; }
   // The last fight changed whose turn it is; true until the next bell.
   bool just_switched() const { return switched_; }
+
+  void serialize(Archive& a) {
+    a.io(mode_); a.io(player_); a.io(wins_); a.io(losses_); a.io(fighting_); a.io(switched_); a.io(primed_);
+    if (a.loading() && (int(mode_) < 0 || int(mode_) > 2 || (player_ & ~1)))
+      throw std::runtime_error("turn data is damaged");
+  }
 
  private:
   PlayerMode mode_ = PlayerMode::Single;
