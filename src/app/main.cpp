@@ -82,6 +82,24 @@ void draw_border(SDL_Renderer* ren, const SDL_FRect& game, int w, int h) {
   }
 }
 
+// Whose turn it is, in the bottom right corner between fights, so nobody
+// misses the change.
+void draw_turn_label(SDL_Renderer* ren, const TurnTracker& turns, int ww, int wh) {
+  const std::string who = "PLAYER " + std::to_string(turns.player() + 1);
+  const std::string text = turns.just_switched() ? "SWITCHING TO " + who : who + "'S TURN";
+  const float k = std::max(1.0f, std::floor(float(wh) / 240.0f));
+  const float w = 8 * float(text.size()) + 12, h = 16;
+  SDL_SetRenderScale(ren, k, k);
+  const SDL_FRect box{float(ww) / k - w - 6, float(wh) / k - h - 6, w, h};
+  if (turns.player() == 0) SDL_SetRenderDrawColor(ren, 176, 36, 28, 255);
+  else SDL_SetRenderDrawColor(ren, 0, 110, 70, 255);
+  SDL_RenderFillRect(ren, &box);
+  SDL_SetRenderDrawColor(ren, 255, 255, 255, 255);
+  SDL_RenderRect(ren, &box);
+  SDL_RenderDebugText(ren, box.x + 6, box.y + 4, text.c_str());
+  SDL_SetRenderScale(ren, 1, 1);
+}
+
 class Game {
  public:
   Game(SDL_Window* win, SDL_Renderer* ren, Settings& s) : win_(win), ren_(ren), s_(s) {}
@@ -258,23 +276,8 @@ class Game {
       if (s_.border && !s_.widescreen) draw_border(ren_, dst, ww, wh);
       SDL_RenderTexture(ren_, tex_, nullptr, &dst);
     }
-    if (turns_.two_players() && turns_.between_fights()) draw_turn(ww, wh);
+    if (turns_.two_players() && turns_.between_fights()) draw_turn_label(ren_, turns_, ww, wh);
     SDL_RenderPresent(ren_);
-  }
-
-  // Whose turn it is, shown between fights so nobody misses the change.
-  void draw_turn(int ww, int wh) {
-    const char* text = turns_.player() == 0 ? "PLAYER 1" : "PLAYER 2";
-    const float k = std::max(1.0f, std::floor(float(wh) / 240.0f));
-    const float w = 8 * 8 + 12, h = 16;
-    SDL_SetRenderScale(ren_, k, k);
-    const SDL_FRect box{float(ww) / k - w - 6, float(wh) / k - h - 6, w, h};
-    if (turns_.player() == 0) SDL_SetRenderDrawColor(ren_, 176, 36, 28, 255);
-    else SDL_SetRenderDrawColor(ren_, 28, 84, 190, 255);
-    SDL_RenderFillRect(ren_, &box);
-    SDL_SetRenderDrawColor(ren_, 255, 255, 255, 255);
-    SDL_RenderDebugText(ren_, box.x + 6, box.y + 4, text);
-    SDL_SetRenderScale(ren_, 1, 1);
   }
 
   SDL_Window* win_;

@@ -47,6 +47,11 @@ class WideExtender {
   // Finds an on-screen tile (row index, column) to stand in for (ri, c).
   void resolve(int ri, int c, int& out_r, int& out_c) const;
   void find_lattice();
+  // Text screens (results, title bouts, rounds) sit on a flat background
+  // that already reaches both edges, so their sides are simply that colour.
+  // Only the title and intro screens have a pattern there (22 or more uneven
+  // edge tiles; the text screens have none).
+  bool plain_edges() const;
   // Scenes that scroll sideways (the training run by the river) already have
   // the real scenery beyond the screen edges in the game's nametables. Once
   // a scene is seen scrolling steadily, the sides are drawn straight from

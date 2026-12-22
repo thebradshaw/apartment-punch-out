@@ -27,6 +27,11 @@ void check(PlayerMode mode, const char* results, const char* want) {
     }
     t.update(ram);
     t.update(ram);  // the record staying put must not count again
+    const bool changed = want[i] != (i ? want[i - 1] : '1');
+    if (results[i] != 'N' && t.just_switched() != changed) {
+      std::printf("mode %d, %s: wrong switch message after result %d\n", int(mode), results, i + 1);
+      ++failures;
+    }
     if (t.player() != want[i] - '1') {
       std::printf("mode %d, %s: after result %d expected player %c, got %d\n", int(mode), results, i + 1,
                   want[i], t.player() + 1);

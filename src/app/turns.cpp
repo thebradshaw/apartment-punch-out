@@ -11,6 +11,7 @@ constexpr uint8_t kRoundOn = 0x01, kAfterFight = 0xF0;
 
 bool TurnTracker::update(const uint8_t* ram) {
   fighting_ = ram[kPhase] == kRoundOn;
+  if (fighting_) switched_ = false;
   const int wins = ram[kWins] * 10 + ram[kWins + 1];
   const int losses = ram[kLosses] * 10 + ram[kLosses + 1];
   const bool won = wins == wins_ + 1 && losses == losses_;
@@ -25,6 +26,7 @@ bool TurnTracker::update(const uint8_t* ram) {
   if (!two_players() || !after_fight) return false;
   if (!lost && !(won && mode_ == PlayerMode::SwapEveryFight)) return false;
   player_ ^= 1;
+  switched_ = true;
   return true;
 }
 

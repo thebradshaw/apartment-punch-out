@@ -24,12 +24,15 @@ class TurnTracker {
   int player() const { return player_; }  // 0 or 1
   // Between bells: menus, results, the training scene, introductions.
   bool between_fights() const { return !fighting_; }
+  // The last fight changed whose turn it is; true until the next bell.
+  bool just_switched() const { return switched_; }
 
  private:
   PlayerMode mode_ = PlayerMode::Single;
   int player_ = 0;
   int wins_ = 0, losses_ = 0;
   bool fighting_ = false;
+  bool switched_ = false;
   bool primed_ = false;
 };
 

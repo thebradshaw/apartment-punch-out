@@ -50,8 +50,9 @@ The launcher's Players setting has three modes. Two players share one career:
 - 2 players, swap only after a loss (the winner stays on)
 
 Player 1 has the first controller or the keyboard, player 2 the second
-controller. With only one controller, both players share it. Between fights a
-label in the corner shows whose turn it is.
+controller. With only one controller, both players share it. Between fights the
+bottom right corner shows whose turn it is, or "Switching to Player 2" when the
+controls have just changed hands.
 
 F11 toggles fullscreen. F5 saves a state file of the exact moment (to send
 with bug reports) and F8 loads the last one. On Windows the files are in

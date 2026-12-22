@@ -254,6 +254,18 @@ void WideExtender::extend_sprite_chains(const Ppu& ppu, uint8_t* canvas, int can
   }
 }
 
+bool WideExtender::plain_edges() const {
+  int uneven = 0;
+  for (int ty = 1; ty < 29; ++ty)
+    for (int x0 : {8, 240}) {
+      const uint8_t* tile = bg_ + ty * 8 * 256 + x0;
+      bool flat = true;
+      for (int i = 0; i < 64 && flat; ++i) flat = tile[(i / 8) * 256 + i % 8] == tile[0];
+      if (!flat) ++uneven;
+    }
+  return uneven < 6;
+}
+
 void WideExtender::extend(const Ppu& ppu, uint8_t* canvas, int canvas_w) {
   const int margin = (canvas_w - 256) / 2;
   const bool scrolling = track_scroll(ppu);
@@ -273,6 +285,16 @@ void WideExtender::extend(const Ppu& ppu, uint8_t* canvas, int canvas_w) {
       for (int i = 0; i < margin; ++i) out[margin + 256 + i] = r[i];
     }
     extend_sprite_chains(ppu, canvas, canvas_w, margin);
+    return;
+  }
+
+  if (plain_edges()) {
+    for (int y = 0; y < 240; ++y) {
+      uint8_t* out = canvas + size_t(y) * canvas_w;
+      const int fill = ppu.left_clipped(y) ? 8 : 0;
+      std::fill_n(out, margin + fill, bg_[y * 256 + fill]);
+      std::fill_n(out + margin + 256, margin, bg_[y * 256 + 255]);
+    }
     return;
   }
 
