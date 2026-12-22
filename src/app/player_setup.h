@@ -1,6 +1,7 @@
 #pragma once
 #include <SDL3/SDL.h>
 
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -9,16 +10,17 @@
 
 namespace apo {
 
-// Who holds what. Pad ids are 0 when that player has none; with a single
-// controller both players share it.
+// Who holds what. Each player has their own device: a pad (0 = none) or the
+// keyboard.
 struct Controls {
   SDL_JoystickID pad[2] = {0, 0};
   int keyboard = 0;    // player who has the keyboard
   bool chosen = false; // set in the setup screens
 };
 
-// The guided "who is playing?" screens: one question at a time, from "how
-// many players" to "ready", for one computer or two.
+// The guided two-player screens, one question at a time: in the same room
+// (when to swap, whose controller is whose) or online (start a game or join
+// one with a code).
 class PlayerSetup {
  public:
   enum class Result { None, Start };
@@ -26,10 +28,9 @@ class PlayerSetup {
 
   PlayerSetup(SDL_Renderer* ren, Settings& s, OnlineSession& online) : ren_(ren), s_(s), online_(online) {}
 
-  void open();
+  void open_local();
+  void open_online();
   bool is_open() const { return page_ != Page::Closed; }
-  // The online game ended or was left: show why, if there is a reason.
-  void show_online_end(const std::string& why);
 
   Result handle(const SDL_Event& e, int nav);
   Result tick();
@@ -40,7 +41,7 @@ class PlayerSetup {
   const Controls& controls() const { return controls_; }
 
  private:
-  enum class Page { Closed, Who, Rule, Pads, Code, Host, Join, Problem };
+  enum class Page { Closed, Online, Rule, Pads, Code, Host, Join, Problem };
   struct Option { std::string title, detail; };
 
   void go(Page p);
@@ -64,6 +65,9 @@ class PlayerSetup {
   std::string code_ = "    ";
   int code_at_ = 0;
   std::string why_;
+  // Tells the player on the online page whether the service can be reached.
+  std::unique_ptr<netplay::Connection> probe_;
+  enum class Service { Checking, Ready, Unreachable } service_ = Service::Checking;
 };
 
 }  // namespace apo

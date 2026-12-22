@@ -24,6 +24,8 @@ class TurnTracker {
 
   bool two_players() const { return mode_ != PlayerMode::Single; }
   int player() const { return player_; }  // 0 or 1
+  // Changes whenever a fight is won or lost.
+  int record() const { return wins_ * 100 + losses_; }
   // Between bells: menus, results, the training scene, introductions.
   bool between_fights() const { return !fighting_; }
   // The last fight changed whose turn it is; true until the next bell.

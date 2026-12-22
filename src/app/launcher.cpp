@@ -12,8 +12,9 @@ namespace apo {
 
 namespace {
 enum Item {
-  kGame, kRom, kPlayers, kWide, kAspect, kFilter, kBorder, kRunAhead, kVsync, kFullscreen,
-  kOverscan, kPunch, kFastInput, kPadCheck, kStartGame, kQuit, kCount
+  kOnePlayer, kTwoHere, kTwoOnline,  // these start playing
+  kGame, kRom, kWide, kAspect, kFilter, kBorder, kRunAhead, kVsync, kFullscreen,
+  kOverscan, kPunch, kFastInput, kPadCheck, kQuit, kCount
 };
 
 const char* filter_name(Filter f) {
@@ -122,8 +123,10 @@ void Launcher::change(int item, int dir) {
 void Launcher::activate(int item) {
   if (item == kRom) {
     open_file_dialog();
-  } else if (item == kPlayers) {
-    setup_.open();
+  } else if (item == kTwoHere) {
+    setup_.open_local();
+  } else if (item == kTwoOnline) {
+    setup_.open_online();
   } else if (item == kPadCheck) {
     in_pad_check_ = true;
     pad_times_.clear();
@@ -245,9 +248,13 @@ Launcher::Result Launcher::handle(const SDL_Event& e) {
     case 2: change(cursor_, -1); break;
     case 3: change(cursor_, 1); break;
     case 4:
-      if (cursor_ == kStartGame) {
-        if (s_.rom_for(s_.game).empty()) { status_ = "Choose a ROM for this game first."; cursor_ = kRom; }
-        else return Result::Start;
+      if (cursor_ <= kTwoOnline && s_.rom_for(s_.game).empty()) {
+        status_ = "Choose a ROM for this game first.";
+        cursor_ = kRom;
+      } else if (cursor_ == kOnePlayer) {
+        s_.players = PlayerMode::Single;
+        s_.save();
+        return Result::Start;
       } else if (cursor_ == kQuit) {
         return Result::Quit;
       } else {
@@ -380,12 +387,11 @@ void Launcher::draw() {
 
   auto onoff = [](bool v) { return std::string(v ? "On" : "Off"); };
   const std::string labels[kCount] = {
+      "One player",
+      "Two players, same room    a controller each",
+      "Two players, online       start a game, or join with a code",
       "Game        " + std::string(short_name(s_.game)),
       "ROM file    " + file_name(s_.rom_for(s_.game)),
-      "Players     " + std::string(s_.players == PlayerMode::Single ? "1 player  (choose for two players or online)"
-                                   : s_.players == PlayerMode::SwapEveryFight
-                                       ? "2 players, swap after every win and loss"
-                                       : "2 players, swap only after a loss"),
       "Widescreen  " + onoff(s_.widescreen),
       "Pixel shape " + std::string(s_.aspect == PixelAspect::Tv ? "TV (8:7)" : "Square"),
       "Filter      " + std::string(filter_name(s_.filter)),
@@ -398,16 +404,20 @@ void Launcher::draw() {
       "Punch keys  " + std::string(s_.punch_xa ? "X = left, A = right (Xbox)" : "A = left, B = right (NES layout)"),
       "Fast input  " + std::string(s_.fast_input ? "On" : "Off") + "  (direct controller reads)",
       "Controller check...",
-      "START",
-      "QUIT",
+      "Quit",
   };
   menu_scale_ = scale;
   item_x0_ = 24;
   item_x1_ = cw - 24;
-  float y = 42;
+  float y = 38;
   for (int i = 0; i < kCount; ++i) {
     bool sel = i == cursor_;
-    if (i == kStartGame) y += 8;
+    if (i == kOnePlayer || i == kGame) {
+      if (i == kGame) y += 5;
+      text(32, y, i == kGame ? "SETTINGS" : "PLAY", 255, 214, 90);
+      y += 13;
+    }
+    if (i == kQuit) y += 3;
     item_y_[i] = y;
     if (sel) {
       SDL_SetRenderDrawColor(ren_, 50, 50, 90, 255);
@@ -415,7 +425,7 @@ void Launcher::draw() {
       SDL_RenderFillRect(ren_, &r);
     }
     text(32, y, (sel ? "> " : "  ") + labels[i], sel ? 255 : 200, sel ? 255 : 200, sel ? 255 : 210);
-    y += 16;
+    y += 14;
   }
   {
     std::string pad_line = "No controller input yet - press a button or move a stick";

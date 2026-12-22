@@ -61,18 +61,19 @@ Settings are saved between runs. Esc in game returns to the launcher.
 
 ### Two players
 
-Choose Players in the launcher and answer one question at a time. Two players
-share one career and swap after every fight, or only after a loss.
+Both kinds are at the top of the launcher. Two players share one career and
+swap after every fight, or only after a loss.
 
-- **Together here:** each player presses a button on their controller to claim
-  it, or both share one. The keyboard counts as a controller.
-- **Online:** one player starts a game and gets a 4-letter code, the other
-  types it in. Both need the same ROM. Whoever has the controls plays with no
-  added delay; the other watches the same fight a moment later. If someone
-  drops out they can come back with the same code.
+- **Two players, same room:** each player presses a button on their own
+  controller to claim it. The keyboard counts as a controller. Only the player
+  whose turn it is has control.
+- **Two players, online:** one player starts a game and gets a 4-letter code,
+  the other types it in. Both need the same ROM. Whoever has the controls plays
+  with no added delay; the other watches the same fight a moment later. If
+  someone drops out they can come back with the same code.
 
-Between fights the bottom right corner shows whose turn it is, or "Switching to
-Player 2" when the controls have just changed hands.
+When a fight ends, the bottom right corner shows whose turn it is, or
+"Switching to Player 2", for a few seconds.
 
 F11 toggles fullscreen. F5 saves a state file of the exact moment (to send
 with bug reports) and F8 loads the last one. On Windows the files are in

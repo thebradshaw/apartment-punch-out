@@ -21,15 +21,25 @@ std::string pad_name(SDL_JoystickID id) {
 }
 }  // namespace
 
-void PlayerSetup::open() {
-  page_ = Page::Who;
-  cursor_ = s_.players == PlayerMode::Single ? 0 : 1;
+void PlayerSetup::open_local() {
+  going_online_ = false;
+  go(Page::Rule);
+}
+
+void PlayerSetup::open_online() {
+  going_online_ = true;
+  go(Page::Online);
 }
 
 void PlayerSetup::go(Page p) {
   page_ = p;
   cursor_ = 0;
-  if (p == Page::Who) open();
+  if (p == Page::Online) {
+    service_ = Service::Checking;
+    probe_ = netplay::Connection::Open(s_.server);
+  } else {
+    probe_.reset();
+  }
   if (p == Page::Rule) cursor_ = s_.players == PlayerMode::SwapOnLoss ? 1 : 0;
   if (p == Page::Pads) { controls_ = Controls(); claimed_ = 0; }
   if (p == Page::Code) { code_ = "    "; code_at_ = 0; }
@@ -37,37 +47,30 @@ void PlayerSetup::go(Page p) {
 
 void PlayerSetup::back() {
   switch (page_) {
-    case Page::Who: page_ = Page::Closed; break;
-    case Page::Rule: go(Page::Who); break;
+    case Page::Online: go(Page::Closed); break;
+    case Page::Rule: go(going_online_ ? Page::Online : Page::Closed); break;
     case Page::Pads:
       if (claimed_ > 0) { controls_ = Controls(); claimed_ = 0; }
       else go(Page::Rule);
       break;
     case Page::Host: online_.leave(); go(Page::Rule); break;
     case Page::Join: online_.leave(); go(Page::Code); break;
-    default: go(Page::Who); break;
+    default: go(going_online_ ? Page::Online : Page::Closed); break;
   }
-}
-
-void PlayerSetup::show_online_end(const std::string& why) {
-  if (!why.empty()) problem(why);
-  else page_ = Page::Closed;
 }
 
 std::vector<PlayerSetup::Option> PlayerSetup::options() const {
   switch (page_) {
-    case Page::Who:
-      return {{"Just me", "The original game."},
-              {"Two players, together here", "One screen, one career. Take turns with one or two controllers."},
-              {"Two players, online: start a game", "You get a 4-letter code to give your friend."},
-              {"Two players, online: join a friend", "Type the code your friend gives you."}};
+    case Page::Online:
+      return {{"Start a game", "You get a 4-letter code to give your friend."},
+              {"Join a friend's game", "Type the 4-letter code your friend gives you."}};
     case Page::Rule:
       return {{"Swap after every fight", "Win or lose, the other player takes the next one."},
               {"Swap only after a loss", "Keep winning and you keep the gloves."}};
     case Page::Pads: {
-      const std::string go_on = claimed_ == 0 ? "" : claimed_ == 1 ? "Start and share this one" : "Start";
-      if (go_on.empty()) return {};
-      return {{go_on, ""}, {"Choose again", ""}};
+      if (claimed_ == 0) return {};
+      if (claimed_ == 1) return {{"Choose again", ""}};
+      return {{"Start", ""}, {"Choose again", ""}};
     }
     case Page::Host:
       if (online_.status() != OnlineSession::Status::Lobby) return {{"Cancel", ""}};
@@ -81,10 +84,8 @@ std::vector<PlayerSetup::Option> PlayerSetup::options() const {
 
 PlayerSetup::Result PlayerSetup::choose() {
   switch (page_) {
-    case Page::Who:
-      if (cursor_ == 0) { s_.players = PlayerMode::Single; s_.save(); page_ = Page::Closed; }
-      else if (cursor_ == 3) go(Page::Code);
-      else { going_online_ = cursor_ == 2; go(Page::Rule); }
+    case Page::Online:
+      go(cursor_ == 1 ? Page::Code : Page::Rule);
       return Result::None;
     case Page::Rule: {
       s_.players = cursor_ == 1 ? PlayerMode::SwapOnLoss : PlayerMode::SwapEveryFight;
@@ -101,7 +102,7 @@ PlayerSetup::Result PlayerSetup::choose() {
       return Result::None;
     }
     case Page::Pads:
-      if (cursor_ == 1) { controls_ = Controls(); claimed_ = 0; cursor_ = 0; return Result::None; }
+      if (claimed_ < 2 || cursor_ == 1) { controls_ = Controls(); claimed_ = 0; cursor_ = 0; return Result::None; }
       if (s_.rom_for(s_.game).empty()) { problem("Choose a ROM for this game first."); return Result::None; }
       controls_.chosen = true;
       page_ = Page::Closed;
@@ -111,7 +112,7 @@ PlayerSetup::Result PlayerSetup::choose() {
       page_ = Page::Closed;
       return Result::Start;
     case Page::Join: back(); return Result::None;
-    case Page::Problem: go(Page::Who); return Result::None;
+    case Page::Problem: back(); return Result::None;
     default: return Result::None;
   }
 }
@@ -212,6 +213,11 @@ PlayerSetup::Result PlayerSetup::handle(const SDL_Event& e, int nav) {
 
 PlayerSetup::Result PlayerSetup::tick() {
   online_.update();
+  netplay::Event e;
+  while (probe_ && probe_->Poll(e)) {
+    service_ = e.kind == netplay::Event::Connected ? Service::Ready : Service::Unreachable;
+    probe_.reset();
+  }
   if (page_ != Page::Host && page_ != Page::Join) return Result::None;
   if (online_.status() == OnlineSession::Status::Failed) { problem(online_.error()); return Result::None; }
   if (page_ == Page::Join) {
@@ -224,7 +230,7 @@ PlayerSetup::Result PlayerSetup::tick() {
 bool PlayerSetup::point(float x, float y) {
   if (x < 24) return false;
   for (int i = 0; i < opt_n_; ++i)
-    if (y >= opt_y_[i] - 5 && y < opt_y_[i] + (page_ == Page::Who || page_ == Page::Rule ? 25 : 13)) { cursor_ = i; return true; }
+    if (y >= opt_y_[i] - 5 && y < opt_y_[i] + (page_ == Page::Online || page_ == Page::Rule ? 25 : 13)) { cursor_ = i; return true; }
   return false;
 }
 
@@ -266,7 +272,17 @@ void PlayerSetup::draw(float scale) {
   std::string title, hint = "Up/Down: move   A/Enter/click: choose   B/Esc: back";
   float y = 84;
   switch (page_) {
-    case Page::Who: title = "WHO IS PLAYING?"; break;
+    case Page::Online: {
+      title = "TWO PLAYERS, ONLINE";
+      centered(56, 1, "One shared career, each of you at your own computer.", grey);
+      const bool ok = service_ == Service::Ready;
+      centered(176, 1, service_ == Service::Checking ? "Checking the online service" + dots
+                       : ok ? "Online service: connected" : "Online service: not reachable", ok ? green : service_ == Service::Checking ? grey : Rgb{230, 140, 120});
+      if (service_ == Service::Unreachable) centered(190, 1, "Check your internet connection, then open this page again.", grey);
+      centered(218, 1, "You both need this program and the same game ROM.", grey);
+      centered(230, 1, "There is nothing to set up on your router.", grey);
+      break;
+    }
     case Page::Rule: title = "WHEN DO YOU SWAP?"; break;
     case Page::Pads: {
       title = "PICK YOUR CONTROLLERS";
@@ -287,7 +303,7 @@ void PlayerSetup::draw(float scale) {
         text_at(x + 10, 106, 1, b, have ? green : next ? gold : grey);
       }
       y = 146;
-      if (claimed_ == 0) hint = "The keyboard counts as a controller too   Esc: back";
+      if (claimed_ < 2) hint = "Each player needs their own. The keyboard counts as one.   Esc: back";
       break;
     }
     case Page::Code: {
@@ -341,8 +357,7 @@ void PlayerSetup::draw(float scale) {
   const std::vector<Option> opts = options();
   opt_n_ = int(opts.size());
   if (cursor_ >= opt_n_) cursor_ = opt_n_ ? opt_n_ - 1 : 0;
-  const bool tall = page_ == Page::Who || page_ == Page::Rule;
-  if (page_ == Page::Who) y = 62;
+  const bool tall = page_ == Page::Online || page_ == Page::Rule;
   for (int i = 0; i < opt_n_; ++i) {
     const bool sel = i == cursor_;
     opt_y_[i] = y;

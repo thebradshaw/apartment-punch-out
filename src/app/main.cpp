@@ -82,17 +82,6 @@ void draw_border(SDL_Renderer* ren, const SDL_FRect& game, int w, int h) {
   }
 }
 
-// Whose turn it is, in the bottom right corner between fights, so nobody
-// misses the change.
-void draw_label(SDL_Renderer* ren, const std::string& text, int player, int ww, int wh);
-
-void draw_turn_label(SDL_Renderer* ren, const TurnTracker& turns, const OnlineSession& online, int ww, int wh) {
-  const bool me = online.active() && online.my_turn();
-  const std::string who = me ? "YOU" : "PLAYER " + std::to_string(turns.player() + 1);
-  const std::string text = turns.just_switched() ? "SWITCHING TO " + who : me ? "YOUR TURN" : who + "'S TURN";
-  draw_label(ren, text, turns.player(), ww, wh);
-}
-
 // Player 1's labels are red and player 2's green, bottom right. Notices
 // (player -1) are blue, on the left just above them, clear of the score.
 void draw_label(SDL_Renderer* ren, const std::string& text, int player, int ww, int wh) {
@@ -119,6 +108,8 @@ class Game {
 
   bool start(const Controls& controls, std::string& err) {
     controls_ = controls;
+    label_moment_ = -1;
+    pad_missing_ = false;
     if (!nes_.load(s_.rom_for(s_.game), err)) return false;
     // Use the recompiled code when its module is beside the program. Without
     // one the interpreter runs the game, with the same result.
@@ -224,14 +215,15 @@ class Game {
   static constexpr int kRate = 48000;
   double target_bytes() const { return kRate / 60.0 * sizeof(float) * 4; }  // ~67 ms
 
-  // Both controllers work in single player. With two players only the one
-  // whose turn it is has control: the first pad or the keyboard for player 1,
-  // the second pad for player 2. With fewer than two pads they share.
-  uint8_t read_player(SDL_Gamepad* const pads[2]) const {
-    const bool own_each = pads[1] || controls_.keyboard == 1;
-    if (!turns_.two_players() || !own_each) return read_all(pads);
+  // Both controllers work in single player. With two players each has their
+  // own, and only the one whose turn it is does anything.
+  uint8_t read_player(SDL_Gamepad* const pads[2]) {
+    pad_missing_ = false;
+    if (!turns_.two_players()) return read_all(pads);
     const int p = turns_.player();
-    return uint8_t((controls_.keyboard == p ? read_keyboard() : 0) | read_gamepad(pads[p], s_.punch_xa));
+    if (controls_.keyboard == p && !controls_.pad[p]) return read_keyboard();
+    pad_missing_ = !pads[p];
+    return read_gamepad(pads[p], s_.punch_xa);
   }
   uint8_t read_all(SDL_Gamepad* const pads[2]) const {
     return read_keyboard() | read_gamepad(pads[0], s_.punch_xa) | read_gamepad(pads[1], s_.punch_xa);
@@ -317,14 +309,36 @@ class Game {
       if (s_.border && !s_.widescreen) draw_border(ren_, dst, ww, wh);
       SDL_RenderTexture(ren_, tex_, nullptr, &dst);
     }
-    if (turns_.two_players() && turns_.between_fights()) draw_turn_label(ren_, turns_, online_, ww, wh);
-    else if (online_.active() && !online_.my_turn()) draw_label(ren_, "WATCHING PLAYER " + std::to_string(turns_.player() + 1), turns_.player(), ww, wh);
-    if (online_.active()) {
-      const std::string note = online_.notice();
-      if (!note.empty()) draw_label(ren_, note, -1, ww, wh);
-    }
+    draw_turn_label(ww, wh);
+    std::string note = online_.active() ? online_.notice() : "";
+    // While we play on, an empty seat is only mentioned between fights.
+    if (online_.active() && online_.my_turn() && !online_.partner_here() && !turns_.between_fights()) note.clear();
+    if (pad_missing_) note = "PLAYER " + std::to_string(turns_.player() + 1) + ": CONNECT YOUR CONTROLLER";
+    if (!note.empty()) draw_label(ren_, note, -1, ww, wh);
     SDL_RenderPresent(ren_);
   }
+
+  // Whose turn it is, for a few seconds when the game starts, when a fight
+  // has been won or lost, and when the controls change hands.
+  void draw_turn_label(int ww, int wh) {
+    if (!turns_.two_players()) return;
+    const bool online = online_.active(), me = online && online_.my_turn();
+    const int moment = turns_.record() * 4 + turns_.player() * 2 + (me ? 1 : 0);
+    if (moment != label_moment_) {
+      label_moment_ = moment;
+      label_until_ = SDL_GetTicks() + kLabelMs;
+    }
+    if (SDL_GetTicks() >= label_until_) return;
+    const std::string who = me ? "YOU" : "PLAYER " + std::to_string(turns_.player() + 1);
+    const std::string text = turns_.just_switched() ? "SWITCHING TO " + who
+                             : me ? "YOUR TURN" : online ? "WATCHING " + who : who + "'S TURN";
+    draw_label(ren_, text, turns_.player(), ww, wh);
+  }
+
+  static constexpr Uint64 kLabelMs = 4000;
+  int label_moment_ = -1;
+  Uint64 label_until_ = 0;
+  bool pad_missing_ = false;  // the player whose turn it is has none
 
   SDL_Window* win_;
   SDL_Renderer* ren_;
@@ -411,7 +425,11 @@ int main(int argc, char** argv) {
         // The launcher opens pads too, and SDL can report one twice.
         const bool have = (pads[0] && SDL_GetGamepadID(pads[0]) == e.gdevice.which) ||
                           (pads[1] && SDL_GetGamepadID(pads[1]) == e.gdevice.which);
-        SDL_Gamepad*& slot = !pads[0] ? pads[0] : pads[1];
+        // Someone's controller coming back mid-game: when player 1 is on the
+        // keyboard it can only be player 2's.
+        const Controls& c = launcher.setup().controls();
+        const bool second_only = in_game && settings.players != PlayerMode::Single && c.chosen && !c.pad[0];
+        SDL_Gamepad*& slot = !pads[0] && !second_only ? pads[0] : pads[1];
         if (!have && !slot) slot = SDL_OpenGamepad(e.gdevice.which);
       }
       if (e.type == SDL_EVENT_GAMEPAD_REMOVED) {
