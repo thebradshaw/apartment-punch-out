@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "app/look.h"
+#include "app/pads.h"
 #include "app/player_setup.h"
 #include "app/settings.h"
 
@@ -31,6 +32,8 @@ class Launcher {
 
   const std::string& status() const { return status_; }
   PlayerSetup& setup() { return setup_; }
+  // The controller used last in the menus, 0 if none.
+  SDL_JoystickID last_pad() const { return last_pad_; }
 
  private:
   void change(int item, int dir);
@@ -49,6 +52,9 @@ class Launcher {
   Look look_;
   int cursor_ = 0;
   bool in_pad_check_ = false;
+  PadTeach teach_;
+  // Unknown controllers already offered a setup, so cancelling sticks.
+  std::vector<SDL_JoystickID> offered_;
   // Menu layout from the last draw, for the mouse (render pixels / scale).
   float menu_scale_ = 2.0f, item_y_[32] = {}, item_h_ = 18, item_x0_ = 0, item_x1_ = 0;
   // Left stick navigation: direction held and when it last repeated.

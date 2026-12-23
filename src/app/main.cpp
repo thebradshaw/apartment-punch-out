@@ -45,7 +45,7 @@ uint8_t read_gamepad(SDL_Gamepad* pad, bool punch_xa) {
   uint8_t b = 0;
   auto btn = [&](SDL_GamepadButton x) { return SDL_GetGamepadButton(pad, x); };
   // NES B is the left punch, NES A the right punch.
-  if (punch_xa) {
+  if (punch_xa && !two_button_pad(pad)) {
     // X (left face button) = left punch, A (bottom) = right punch.
     if (btn(SDL_GAMEPAD_BUTTON_WEST)) b |= kB;
     if (btn(SDL_GAMEPAD_BUTTON_SOUTH)) b |= kA;
@@ -383,6 +383,8 @@ int main(int argc, char** argv) {
     return 1;
   }
 
+  load_pad_layouts();
+
   SDL_Window* win = SDL_CreateWindow("Apartment Punch-Out", 1280, 720,
                                      SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
   SDL_Renderer* ren = SDL_CreateRenderer(win, nullptr);
@@ -398,6 +400,10 @@ int main(int argc, char** argv) {
   launcher.scan_for_roms();
   if (argc > 1) launcher.accept_rom(argv[1]);  // dragged onto the program
 
+  // Every controller is kept open so that each can be used in the menus; the
+  // game itself reads the two in `pads`.
+  std::vector<SDL_Joystick*> devices;
+  std::vector<SDL_Gamepad*> all_pads;
   SDL_Gamepad* pads[2] = {};
   Game game(win, ren, settings, online);
   bool in_game = false, running = true;
@@ -409,6 +415,10 @@ int main(int argc, char** argv) {
     if (c.chosen && !online.active()) {
       const auto id = [&](int i) { return pads[i] ? SDL_GetGamepadID(pads[i]) : 0; };
       if ((c.pad[0] && c.pad[0] == id(1)) || (c.pad[1] && c.pad[1] == id(0))) std::swap(pads[0], pads[1]);
+      for (int i = 0; i < 2; ++i)
+        if (c.pad[i] && c.pad[i] != id(i)) pads[i] = SDL_GetGamepadFromID(c.pad[i]);
+    } else if (SDL_Gamepad* p = launcher.last_pad() ? SDL_GetGamepadFromID(launcher.last_pad()) : nullptr) {
+      if (p != pads[0] && p != pads[1]) pads[0] = p;
     }
     if (game.start(c, err)) in_game = true;
     else {
@@ -421,23 +431,40 @@ int main(int argc, char** argv) {
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
       if (e.type == SDL_EVENT_QUIT) running = false;
+      if (e.type == SDL_EVENT_JOYSTICK_ADDED) {
+        find_pad_layout(e.jdevice.which);
+        // Unknown ones too, so that the launcher can offer to set them up.
+        if (SDL_Joystick* j = SDL_OpenJoystick(e.jdevice.which)) devices.push_back(j);
+      }
+      if (e.type == SDL_EVENT_JOYSTICK_REMOVED) {
+        std::erase_if(devices, [&](SDL_Joystick* j) {
+          if (SDL_GetJoystickID(j) != e.jdevice.which) return false;
+          SDL_CloseJoystick(j);
+          return true;
+        });
+      }
       if (e.type == SDL_EVENT_GAMEPAD_ADDED) {
         // The launcher opens pads too, and SDL can report one twice.
-        const bool have = (pads[0] && SDL_GetGamepadID(pads[0]) == e.gdevice.which) ||
-                          (pads[1] && SDL_GetGamepadID(pads[1]) == e.gdevice.which);
+        const bool have = std::any_of(all_pads.begin(), all_pads.end(), [&](SDL_Gamepad* p) {
+          return SDL_GetGamepadID(p) == e.gdevice.which;
+        });
         // Someone's controller coming back mid-game: when player 1 is on the
         // keyboard it can only be player 2's.
         const Controls& c = launcher.setup().controls();
         const bool second_only = in_game && settings.players != PlayerMode::Single && c.chosen && !c.pad[0];
         SDL_Gamepad*& slot = !pads[0] && !second_only ? pads[0] : pads[1];
-        if (!have && !slot) slot = SDL_OpenGamepad(e.gdevice.which);
+        if (SDL_Gamepad* p = have ? nullptr : SDL_OpenGamepad(e.gdevice.which)) {
+          all_pads.push_back(p);
+          if (!slot) slot = p;
+        }
       }
       if (e.type == SDL_EVENT_GAMEPAD_REMOVED) {
-        for (SDL_Gamepad*& p : pads) {
-          if (!p || SDL_GetGamepadID(p) != e.gdevice.which) continue;
+        std::erase_if(all_pads, [&](SDL_Gamepad* p) {
+          if (SDL_GetGamepadID(p) != e.gdevice.which) return false;
+          for (SDL_Gamepad*& slot : pads) if (slot == p) slot = nullptr;
           SDL_CloseGamepad(p);
-          p = nullptr;
-        }
+          return true;
+        });
       }
       if (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_F11) {
         settings.fullscreen = !settings.fullscreen;
@@ -476,7 +503,8 @@ int main(int argc, char** argv) {
   }
 
   game.stop();
-  for (SDL_Gamepad* p : pads) if (p) SDL_CloseGamepad(p);
+  for (SDL_Gamepad* p : all_pads) SDL_CloseGamepad(p);
+  for (SDL_Joystick* j : devices) SDL_CloseJoystick(j);
   SDL_DestroyRenderer(ren);
   SDL_DestroyWindow(win);
   SDL_Quit();

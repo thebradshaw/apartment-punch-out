@@ -14,7 +14,7 @@ namespace {
 enum Item {
   kOnePlayer, kTwoHere, kTwoOnline, kGame, kSettings, kQuit,  // main page
   kRom, kWide, kAspect, kFilter, kBorder, kRunAhead, kVsync, kFullscreen,  // settings page
-  kOverscan, kPunch, kFastInput, kPadCheck, kBack, kCount
+  kOverscan, kPunch, kFastInput, kPadSetup, kPadCheck, kBack, kCount
 };
 constexpr int kFirstSetting = kRom;
 
@@ -40,6 +40,7 @@ Detail detail_of(int item, const Settings& s) {
     case kOverscan: return {Model::OldTv, "The strips an old TV hid at the top and bottom"};
     case kPunch: return {Model::PunchPad, "Which buttons throw the left and right punch"};
     case kFastInput: return {Model::Bolt, "Reads controllers directly for the shortest delay"};
+    case kPadSetup: return {Model::PunchPad, "For a pad that doesn't work, or to change its buttons"};
     case kPadCheck: return {Model::Pad, "Measures how fast your controller reports"};
     default: return {Model::Bell, "Back to the main menu"};
   }
@@ -159,6 +160,8 @@ void Launcher::activate(int item) {
     setup_.open_local();
   } else if (item == kTwoOnline) {
     setup_.open_online();
+  } else if (item == kPadSetup) {
+    teach_.open();
   } else if (item == kPadCheck) {
     in_pad_check_ = true;
     pad_times_.clear();
@@ -186,6 +189,21 @@ Launcher::Result Launcher::handle(const SDL_Event& e) {
   picked.swap(pending_path_);
   SDL_UnlockMutex(pending_lock_);
   if (!picked.empty()) accept_rom(picked);
+
+  if (teach_.is_open()) {
+    teach_.handle(e);
+    if (std::string m = teach_.take_message(); !m.empty()) status_ = m;
+    return Result::None;
+  }
+  // A press on a controller with no known layout starts its setup.
+  const SDL_JoystickID stranger = e.type == SDL_EVENT_JOYSTICK_BUTTON_DOWN ? e.jbutton.which
+                                  : e.type == SDL_EVENT_JOYSTICK_HAT_MOTION && e.jhat.value ? e.jhat.which : 0;
+  if (stranger && !SDL_IsGamepad(stranger) &&
+      std::find(offered_.begin(), offered_.end(), stranger) == offered_.end()) {
+    offered_.push_back(stranger);
+    teach_.open(stranger);
+    return Result::None;
+  }
 
   if (e.type == SDL_EVENT_GAMEPAD_AXIS_MOTION) {
     record_pad_event(e.gaxis.which, e.gaxis.timestamp);
@@ -378,7 +396,8 @@ void Launcher::draw_controller_check() {
 void Launcher::draw() {
   look_.begin();
   menu_scale_ = look_.scale();
-  if (in_pad_check_) draw_controller_check();
+  if (teach_.is_open()) teach_.draw(look_);
+  else if (in_pad_check_) draw_controller_check();
   else if (setup_.is_open()) setup_.draw(look_);
   else draw_menu();
   SDL_SetRenderScale(ren_, 1, 1);
@@ -418,6 +437,7 @@ void Launcher::draw_menu() {
       {"Overscan", s_.crop_overscan ? "Hidden, like a TV" : "Shown, all 240 lines"},
       {"Punch buttons", s_.punch_xa ? "X left, A right" : "A left, B right"},
       {"Fast input", onoff(s_.fast_input)},
+      {"Set up a controller", ""},
       {"Controller check", ""},
       {"Back", ""},
   };
@@ -439,7 +459,7 @@ void Launcher::draw_menu() {
     look_.logo(mid - 74, 8, 116);
     look_.text(mid + 4, 24, "SETTINGS", Look::kGold, look_.crisp(2));
     y = 60;
-    item_h_ = 17;
+    item_h_ = 16;
   }
   const float k = settings ? 1 : look_.crisp(1.5f);
   for (int i = settings ? kFirstSetting : 0; i < (settings ? int(kCount) : kFirstSetting); ++i) {

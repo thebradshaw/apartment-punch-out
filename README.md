@@ -85,3 +85,12 @@ window and writes screenshots, for automated testing.
 ## Roadmap
 
 See [docs/PLAN.md](docs/PLAN.md).
+
+## Controllers
+
+XInput and DirectInput pads both work. Layouts come from SDL and from the
+community [SDL_GameControllerDB](https://github.com/mdqinc/SDL_GameControllerDB)
+(zlib licence, embedded in `src/app/pad_db.h` by `tools/make_pad_db.py`). When a
+pad is in neither, pressing a button on it in the launcher opens a setup screen;
+the result is kept in `controllers.txt` beside the settings. Settings > "Set up a
+controller" opens the same screen for any pad.
