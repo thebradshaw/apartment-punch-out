@@ -424,6 +424,12 @@ void Launcher::draw_menu() {
 
   // The menu keeps to a column on the left, the model has the right.
   const float mid = cw / 2, left = std::max(24.0f, mid - 296), right = mid + 180;
+  // The model goes behind the options: drawn before everything else on the page.
+  const Detail d = detail_of(cursor_, s_);
+  const float from = settings ? 82 : ch * 0.14f;
+  const float size = std::min(230.0f, ch - 84 - from);
+  look_.model(d.model, right, from, settings ? std::min(size, 190.0f) : size, d.caption);
+
   item_x0_ = left;
   item_x1_ = left + 372;
   float y;
@@ -439,7 +445,6 @@ void Launcher::draw_menu() {
     item_h_ = 18;
   }
   const float k = settings ? 1 : look_.crisp(1.5f);
-  const float top = y;
   for (int i = settings ? kFirstSetting : 0; i < (settings ? int(kCount) : kFirstSetting); ++i) {
     const bool sel = i == cursor_;
     item_y_[i] = y;
@@ -456,11 +461,6 @@ void Launcher::draw_menu() {
     }
     y += item_h_;
   }
-
-  const Detail d = detail_of(cursor_, s_);
-  const float from = settings ? top + 14 : ch * 0.14f;
-  const float size = std::min(230.0f, ch - 84 - from);
-  look_.model(d.model, right, from, settings ? std::min(size, 190.0f) : size, d.caption);
 
   std::string line;
   Look::Rgb c = Look::kDim;

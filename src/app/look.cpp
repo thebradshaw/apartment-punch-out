@@ -17,6 +17,8 @@ void Look::begin() {
   int pw, ph;
   SDL_GetRenderOutputSize(ren_, &pw, &ph);
   scale_ = ph >= 1000 ? std::floor(float(ph) / 350) : 2.0f;
+  // Small or narrow windows shrink the page, so nothing is cut off.
+  scale_ = std::max(0.5f, std::min({scale_, float(pw) / 640, float(ph) / 360}));
   w_ = float(pw) / scale_;
   h_ = float(ph) / scale_;
   SDL_SetRenderLogicalPresentation(ren_, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED);
