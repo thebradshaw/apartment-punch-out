@@ -8,7 +8,7 @@
 namespace apo {
 
 // The launcher's shared look: colours, backdrop, logo, text and the model
-// beside the menu. Positions are in menu units (`scale` pixels each).
+// behind the menu. Positions are in menu units (`scale` pixels each).
 class Look {
  public:
   struct Rgb { Uint8 r, g, b; };
@@ -35,8 +35,10 @@ class Look {
   void box(float x, float y, float w, float h, Rgb c, bool fill);
   void logo(float cx, float y, float w);
   static constexpr float kLogoShape = 1160.0f / 462.0f;  // width / height
-  // The model with light under it, and up to two lines about the option.
-  void model(Model m, float cx, float y, float size, const std::string& caption = "");
+  // The large model behind a page. Draw it first: it's dimmed so that the
+  // options stay easy to read on top of it.
+  // Nothing of it is above `top`.
+  void model(Model m, float top = 25);
 
  private:
   SDL_Renderer* ren_;

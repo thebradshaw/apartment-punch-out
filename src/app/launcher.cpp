@@ -20,27 +20,27 @@ constexpr int kFirstSetting = kRom;
 
 struct Detail { Model model; const char* caption; };
 
-// The model and the explanation shown beside each option.
+// The model and the explanation shown for each option.
 Detail detail_of(int item, const Settings& s) {
   switch (item) {
     case kOnePlayer: return {Model::Glove, "You against everyone"};
-    case kTwoHere: return {Model::TwoGloves, "One career, take turns\nA controller each"};
-    case kTwoOnline: return {Model::Globe, "One career, two homes\nStart a game or join with a code"};
+    case kTwoHere: return {Model::TwoGloves, "One career, take turns. A controller each"};
+    case kTwoOnline: return {Model::Globe, "One career, two homes. Start a game or join with a code"};
     case kGame: return {s.game == GameVersion::GoldEdition ? Model::GoldCartridge : Model::Cartridge, "Left/Right: pick the game"};
     case kSettings: return {Model::Gear, "Picture, controls and speed"};
     case kQuit: return {Model::Door, "Leave the apartment"};
-    case kRom: return {Model::Chip, "Your own copy of the game\nOr drag it onto this window"};
+    case kRom: return {Model::Chip, "Your own copy of the game. Or drag it onto this window"};
     case kWide: return {Model::WideTv, "Draws the arena to both edges"};
-    case kAspect: return {Model::PixelHeart, "TV: as wide as on an old set\nSquare: exact pixels"};
+    case kAspect: return {Model::PixelHeart, "TV: as wide as on an old set. Square: exact pixels"};
     case kFilter: return {Model::CrtTv, "The look of an old screen"};
-    case kBorder: return {Model::Frame, "A frame around the picture\nWhen widescreen is off"};
-    case kRunAhead: return {Model::Stopwatch, "Hides the delay built into\nthe original game"};
-    case kVsync: return {Model::TornTv, "Off: lowest lag, but the\npicture may tear"};
+    case kBorder: return {Model::Frame, "A frame around the picture. When widescreen is off"};
+    case kRunAhead: return {Model::Stopwatch, "Hides the delay built into the original game"};
+    case kVsync: return {Model::TornTv, "Off: lowest lag, but the picture may tear"};
     case kFullscreen: return {Model::BigTv, "F11 also switches"};
-    case kOverscan: return {Model::OldTv, "The strips an old TV hid\nat the top and bottom"};
-    case kPunch: return {Model::PunchPad, "Which buttons throw the\nleft and right punch"};
-    case kFastInput: return {Model::Bolt, "Reads controllers directly\nfor the shortest delay"};
-    case kPadCheck: return {Model::Pad, "Measures how fast your\ncontroller reports"};
+    case kOverscan: return {Model::OldTv, "The strips an old TV hid at the top and bottom"};
+    case kPunch: return {Model::PunchPad, "Which buttons throw the left and right punch"};
+    case kFastInput: return {Model::Bolt, "Reads controllers directly for the shortest delay"};
+    case kPadCheck: return {Model::Pad, "Measures how fast your controller reports"};
     default: return {Model::Bell, "Back to the main menu"};
   }
 }
@@ -422,27 +422,24 @@ void Launcher::draw_menu() {
       {"Back", ""},
   };
 
-  // The menu keeps to a column on the left, the model has the right.
-  const float mid = cw / 2, left = std::max(24.0f, mid - 296), right = mid + 180;
-  // The model goes behind the options: drawn before everything else on the page.
+  // Everything is centered, with the option's model large behind it.
+  const float mid = cw / 2, left = mid - 184;
+  const float lw = std::min(330.0f, (ch - 236) * Look::kLogoShape);
   const Detail d = detail_of(cursor_, s_);
-  const float from = settings ? 82 : ch * 0.14f;
-  const float size = std::min(230.0f, ch - 84 - from);
-  look_.model(d.model, right, from, settings ? std::min(size, 190.0f) : size, d.caption);
+  look_.model(d.model, settings ? 40 : lw / Look::kLogoShape - 6);
 
   item_x0_ = left;
   item_x1_ = left + 372;
   float y;
   if (!settings) {
-    const float lw = std::min(330.0f, (ch - 214) * Look::kLogoShape);
-    look_.logo(left + 180, 12, lw);
-    y = 12 + lw / Look::kLogoShape + 12;
+    look_.logo(mid, 12, lw);
+    y = 12 + lw / Look::kLogoShape + 10;
     item_h_ = 23;
   } else {
-    look_.logo(left + 62, 10, 124);
-    look_.text(left + 146, 30, "SETTINGS", Look::kGold, look_.crisp(2));
-    y = 68;
-    item_h_ = 18;
+    look_.logo(mid - 74, 8, 116);
+    look_.text(mid + 4, 24, "SETTINGS", Look::kGold, look_.crisp(2));
+    y = 60;
+    item_h_ = 17;
   }
   const float k = settings ? 1 : look_.crisp(1.5f);
   for (int i = settings ? kFirstSetting : 0; i < (settings ? int(kCount) : kFirstSetting); ++i) {
@@ -450,10 +447,12 @@ void Launcher::draw_menu() {
     item_y_[i] = y;
     const float ty = y + (item_h_ - 8 * k) / 2;
     if (sel) look_.bar(left, y + 1, 360, item_h_ - 3);
-    look_.text(left + 14, ty, rows[i].name, sel ? Look::kWhite : Look::kSoft, k);
+    const float row_w = float(rows[i].name.size() + (rows[i].value.empty() ? 0 : rows[i].value.size() + 2)) * 8 * k;
+    const float nx = settings ? left + 14 : mid - row_w / 2;
+    look_.text(nx, ty, rows[i].name, sel ? Look::kWhite : Look::kSoft, k);
     if (!rows[i].value.empty()) {
       // Long file names are cut to stay inside the bar.
-      const float vx = settings ? left + 136 : left + 14 + float(rows[i].name.size() + 2) * 8 * k;
+      const float vx = settings ? left + 136 : nx + float(rows[i].name.size() + 2) * 8 * k;
       std::string v = rows[i].value;
       const size_t room = size_t((left + 356 - vx) / (settings ? 8 : 8 * k));
       if (v.size() > room) v = v.substr(0, room - 2) + "..";
@@ -461,6 +460,8 @@ void Launcher::draw_menu() {
     }
     y += item_h_;
   }
+
+  look_.centered(mid, y + 8, d.caption, Look::kWhite);
 
   std::string line;
   Look::Rgb c = Look::kDim;

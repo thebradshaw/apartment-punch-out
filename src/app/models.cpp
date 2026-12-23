@@ -498,7 +498,7 @@ void ModelView::render(int n, float t, float zoom) {
 
 void ModelView::draw(Model m, float x, float y, float size, float scale) {
   const Uint64 now = SDL_GetTicks();
-  const int n = std::clamp(int(size * scale), 16, 720);
+  const int n = std::clamp(int(size * scale), 16, 440);  // drawn larger, it's stretched
   const bool changed = m != model_ || n != tex_n_;
   if (m != model_) { model_ = m; since_ = now; }
   if (m == Model::None) return;
@@ -516,6 +516,7 @@ void ModelView::draw(Model m, float x, float y, float size, float scale) {
     }
     SDL_UpdateTexture(tex_, nullptr, small_.data(), n * 4);
   }
+  SDL_SetTextureColorMod(tex_, 135, 135, 145);  // dimmed: it's behind text
   const SDL_FRect dst{x, y, size, size};
   SDL_RenderTexture(ren_, tex_, nullptr, &dst);
 }

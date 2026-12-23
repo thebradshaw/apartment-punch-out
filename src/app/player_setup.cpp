@@ -254,6 +254,19 @@ void PlayerSetup::draw(Look& look) {
     }
   };
 
+  // The model for the page or its highlighted choice, large behind the text.
+  Model m = Model::None;
+  switch (page_) {
+    case Page::Rule: m = cursor_ == 1 ? Model::Glove : Model::TwoGloves; break;
+    case Page::Pads: m = Model::Pad; break;
+    case Page::Host: case Page::Join: m = Model::Globe; break;
+    case Page::Code: m = Model::Bell; break;
+    case Page::Online: m = cursor_ == 1 ? Model::Bell : Model::Globe; break;
+    case Page::Problem: m = Model::Door; break;
+    default: break;
+  }
+  if (m != Model::None) look.model(m);
+
   const std::string dots(size_t(SDL_GetTicks() / 400 % 4), '.');
   std::string title, hint = "Up/Down: move   A/Enter/click: choose   B/Esc: back";
   float y = 84;
@@ -344,22 +357,6 @@ void PlayerSetup::draw(Look& look) {
   opt_n_ = int(opts.size());
   if (cursor_ >= opt_n_) cursor_ = opt_n_ ? opt_n_ - 1 : 0;
   const bool tall = page_ == Page::Online || page_ == Page::Rule;
-  // A model for the highlighted choice, where the page leaves room. Drawn first, so
-  // the options are always in front of it.
-  Model m = Model::None;
-  const float end = y + float(opt_n_) * (tall ? 36 : 20);
-  float from = end;
-  switch (page_) {
-    case Page::Rule: m = cursor_ == 1 ? Model::Glove : Model::TwoGloves; break;
-    case Page::Pads: m = Model::Pad; from = std::max(end, 186.0f); break;
-    case Page::Host: case Page::Join: m = Model::Globe; break;
-    case Page::Code: m = Model::Bell; from = 172; break;
-    case Page::Online: m = cursor_ == 1 ? Model::Bell : Model::Globe; from = 236; break;
-    case Page::Problem: m = Model::Door; break;
-    default: break;
-  }
-  const float size = std::min(190.0f, ch - 42 - from);
-  if (size >= 60) look.model(m, cw / 2, from, size);
   for (int i = 0; i < opt_n_; ++i) {
     const bool sel = i == cursor_;
     opt_y_[i] = y;

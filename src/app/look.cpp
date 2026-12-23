@@ -41,9 +41,12 @@ float Look::crisp(float k) const { return std::max(1.0f, std::round(k * scale_))
 
 void Look::text(float x, float y, const std::string& t, Rgb c, float k) {
   SDL_SetRenderScale(ren_, scale_ * k, scale_ * k);
-  // A one-pixel shadow keeps text clear of the backdrop.
+  // A thin dark outline keeps text clear of the model behind it.
   SDL_SetRenderDrawColor(ren_, 0, 10, 22, 255);
-  SDL_RenderDebugText(ren_, x / k + 1 / k * 0.5f, y / k + 1 / k * 0.5f, t.c_str());
+  const float o = 0.5f / k;
+  for (int i = 0; i < 9; ++i) {
+    if (i != 4) SDL_RenderDebugText(ren_, x / k + float(i % 3 - 1) * o, y / k + float(i / 3 - 1) * o, t.c_str());
+  }
   SDL_SetRenderDrawColor(ren_, c.r, c.g, c.b, 255);
   SDL_RenderDebugText(ren_, x / k, y / k, t.c_str());
   SDL_SetRenderScale(ren_, scale_, scale_);
@@ -85,7 +88,8 @@ void Look::logo(float cx, float y, float w) {
   SDL_RenderTexture(ren_, logo_, nullptr, &r);
 }
 
-void Look::model(Model m, float cx, float y, float size, const std::string& caption) {
+void Look::model(Model m, float top) {
+  const float size = std::min(h_ - 25 - top, w_ * 0.8f), cx = w_ / 2, y = top + (h_ - 25 - top - size) / 2;
   // A pool of light on the canvas under it.
   constexpr int kEdge = 28;
   SDL_Vertex v[kEdge + 1];
@@ -101,10 +105,6 @@ void Look::model(Model m, float cx, float y, float size, const std::string& capt
   }
   SDL_RenderGeometry(ren_, nullptr, v, kEdge + 1, idx, kEdge * 3);
   model_.draw(m, cx - size / 2, y, size, scale_);
-  // Two lines at most, broken at '\n'.
-  const size_t cut = caption.find('\n');
-  if (!caption.empty()) centered(cx, y + size + 10, caption.substr(0, cut), kWhite);
-  if (cut != std::string::npos) centered(cx, y + size + 21, caption.substr(cut + 1), kSoft);
 }
 
 }  // namespace apo
