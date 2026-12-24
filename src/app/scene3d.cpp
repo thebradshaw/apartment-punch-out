@@ -22,7 +22,8 @@ constexpr uint8_t kNone = VoxelFigure::kNone;
 
 struct View { const char* name; float yaw, pitch, zoom; };
 constexpr View kViews[] = {
-    {"Front row", 0, 0, 1.0f},
+    {"Front row", -13 * kDeg, -7 * kDeg, 1.05f},
+    {"Straight on", 0, 0, 1.0f},
     {"Corner", -24 * kDeg, -3 * kDeg, 1.0f},
     {"Other corner", 24 * kDeg, -3 * kDeg, 1.0f},
     {"Ringside", -10 * kDeg, -15 * kDeg, 1.12f},
@@ -47,6 +48,13 @@ Camera ring_camera() {
   return c;
 }
 }  // namespace
+
+Scene3D::Scene3D() {
+  reset_view();
+  yaw_now_ = yaw_;
+  pitch_now_ = pitch_;
+  zoom_now_ = zoom_;
+}
 
 void Scene3D::limit() {
   yaw_ = std::clamp(yaw_, -38 * kDeg, 38 * kDeg);
@@ -170,6 +178,7 @@ void Scene3D::update_ring(const Ppu& ppu, const RingView& ring) {
   }
 
   // Everyone in the ring.
+  last_figures_.swap(figures_);
   figures_.clear();
   std::vector<uint8_t> people(size_t(cw_) * 240, kNone);
   for (int y = kMatTopLine; y < 240; ++y) {
@@ -263,6 +272,9 @@ void Scene3D::find_figures(const std::vector<uint8_t>& px, bool sprite) {
         if (c != kNone && owner[group_of(all.x0 + x, all.y0 + y)] == g) cut[size_t(y) * w + x] = c;
       }
     Figure& f = figures_.emplace_back();
+    // Poses last several frames, so most figures are already built.
+    for (Figure& old : last_figures_)
+      if (old.body.same_as(cut, w, h)) { f.body = std::move(old.body); break; }
     f.body.build(cut, w, h);
     f.x0 = all.x0 - margin_;
     f.y0 = all.y0;
@@ -404,7 +416,7 @@ void Scene3D::draw_ring(const Camera& base, const Camera& cam) {
     if (!f.sprite && f.foot_x < 150) mac_z = std::min(mac_z, z);
   }
   for (Placed& p : order)
-    if (p.f->sprite && p.z > mac_z - 22) p.z = std::max(3.0f, mac_z - 22);
+    if (p.f->sprite && p.z > mac_z - 34) p.z = std::max(3.0f, mac_z - 34);
   std::sort(order.begin(), order.end(), [](const Placed& a, const Placed& b) { return a.z < b.z; });
 
   for (const Placed& o : order) {

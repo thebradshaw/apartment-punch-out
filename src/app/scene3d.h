@@ -24,6 +24,7 @@ namespace apo {
 // backdrop, with sprites on top.
 class Scene3D {
  public:
+  Scene3D();
   ~Scene3D() { release(); }
 
   // Takes the latest game picture. Call once per shown game frame.
@@ -74,7 +75,7 @@ class Scene3D {
   bool ring_ = false, dirty_ = false;
 
   // Fight.
-  std::vector<Figure> figures_;
+  std::vector<Figure> figures_, last_figures_;
   std::vector<Track> tracks_;
   uint8_t mat_color_ = 0;
   struct Rope { int y; uint8_t color[2]; };

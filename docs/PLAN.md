@@ -56,6 +56,6 @@ Agreed 2026-12-17.
   posts, raised crowd and score boxes, shadows. All taken from the picture the
   game draws (src/app/scene3d.cpp), so timing and play don't change
 - [x] Other screens as reliefs: lettering, portraits and sprites stand out
-- [x] Switch between 2D and 3D at any moment; free camera and five ready views
+- [x] Switch between 2D and 3D at any moment; free camera and six ready views
 - [x] 3D or 2D chosen on the launcher's settings page
 - [ ] Refinement per screen and opponent, from playtesting

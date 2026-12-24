@@ -60,8 +60,9 @@ class QuadBatch {
 SDL_FColor nes_color(uint8_t index, float light = 1.0f, float alpha = 1.0f);
 
 // A flat drawing given a rounded body. Each pixel becomes a bar whose length
-// follows how far it is from the drawing's outline and from the thin dark
-// lines inside it, so heads, gloves and arms bulge separately.
+// adds up the roundness of the whole body, the roundness of its own part (a
+// patch of colour between drawn lines: a glove, a cheek, a muscle) and a step
+// forward for parts that lie in front of the body.
 class VoxelFigure {
  public:
   static constexpr uint8_t kNone = 0xFF;
@@ -74,14 +75,21 @@ class VoxelFigure {
   // The figure's outline laid on the floor (y = 0), away from the light.
   void draw_shadow(QuadBatch& out, const Vec3& foot, float foot_x, float foot_y, float sx, float sy,
                    SDL_FColor col) const;
+  bool same_as(const std::vector<uint8_t>& px, int w, int h) const { return w == w_ && h == h_ && px == source_; }
   int width() const { return w_; }
   int height() const { return h_; }
 
  private:
-  struct Cell { uint8_t color = kNone, side = kNone, light = 16;  // side: colour of the bar's sides
-     int8_t front = 0, back = 0; };
+  struct Cell {
+    uint8_t color = kNone, side = kNone;  // side: colour of the bar's sides
+    uint8_t light = 24;                   // of the front, in 24ths
+    bool cloth = false;                   // black clothes or hair, not a drawn line
+    int8_t front = 0, back = 0;
+  };
   const Cell& at(int x, int y) const { return cells_[size_t(y + 1) * (w_ + 2) + x + 1]; }
+  static SDL_FColor lit(const Cell& c, uint8_t color, float light);
   int w_ = 0, h_ = 0;
+  std::vector<uint8_t> source_;
   std::vector<Cell> cells_;  // with an empty border of one
 };
 
