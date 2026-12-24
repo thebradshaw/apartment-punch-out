@@ -42,6 +42,7 @@ void Settings::load() {
     else if (k == "widescreen") widescreen = n;
     else if (k == "aspect") aspect = PixelAspect(n & 1);
     else if (k == "filter") filter = Filter(n % 3);
+    else if (k == "view3d") view3d = n;
     else if (k == "border") border = n;
     else if (k == "run_ahead") run_ahead = n < 0 ? 0 : n > 2 ? 2 : n;
     else if (k == "vsync") vsync = n;
@@ -58,7 +59,7 @@ void Settings::save() const {
   std::ofstream f(settings_path());
   f << "rom_usa=" << rom_usa << "\nrom_tyson=" << rom_tyson << "\nrom_gold=" << rom_gold
     << "\ngame=" << int(game) << "\nplayers=" << int(players) << "\nwidescreen=" << widescreen << "\naspect=" << int(aspect)
-    << "\nfilter=" << int(filter) << "\nborder=" << border << "\nrun_ahead=" << run_ahead
+    << "\nfilter=" << int(filter) << "\nview3d=" << view3d << "\nborder=" << border << "\nrun_ahead=" << run_ahead
     << "\nvsync=" << vsync << "\nfullscreen=" << fullscreen << "\npunch_xa=" << punch_xa
     << "\nfast_input=" << fast_input << "\ncrop_overscan=" << crop_overscan << "\n";
   if (server != kDefaultServer) f << "server=" << server << "\n";

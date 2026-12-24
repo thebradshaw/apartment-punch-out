@@ -21,6 +21,10 @@ class RingView {
  public:
   // Returns false, drawing nothing, when the ring is not on screen.
   bool draw(const Ppu& ppu, uint8_t* canvas, int canvas_w);
+  // After draw() returned true: the same picture without its sprites, and
+  // the mat's plain colour on each line (-1 above the mat).
+  const std::vector<uint8_t>& layer() const { return layer_; }
+  int mat(int line) const { return mat_[line]; }
 
  private:
   static constexpr int kSpan = 256 + 2 * Ppu::kSide;
@@ -46,6 +50,7 @@ class RingView {
   int enter_from_ = 0;    // extra distance still to cover when coming in
   uint64_t last_frame_ = 0;
 
+  int mat_[240] = {};
   std::vector<uint8_t> layer_;  // background with everything but sprites
 };
 

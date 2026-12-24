@@ -47,5 +47,11 @@ Agreed 2026-12-17.
   whose turn it is runs the game with no added delay and streams the buttons;
   the other copy follows. Rejoin and late join by code
 
-## 4. Later: 3D mode
-- Voxel mode in the style of 3dSen, built from the player's ROM graphics
+## 4. 3D mode (in progress)
+- [x] Fights: opponent, Mac and referee as voxel figures, real ropes and
+  posts, raised crowd and score boxes, shadows. All taken from the picture the
+  game draws (src/app/scene3d.cpp), so timing and play don't change
+- [x] Other screens as reliefs: lettering, portraits and sprites stand out
+- [x] Switch between 2D and 3D at any moment; free camera and five ready views
+- [ ] Launcher option (after 1.0 is merged)
+- [ ] Refinement per screen and opponent, from playtesting

@@ -25,6 +25,8 @@ class WideExtender {
   // Writes the extension into canvas (canvas_w x 240), leaving the middle
   // 256 columns alone.
   void extend(const Ppu& ppu, uint8_t* canvas, int canvas_w);
+  // The ring as drawn by the last extend(), or null on any other screen.
+  const RingView* ring() const { return ring_shown_ ? &ring_ : nullptr; }
 
  private:
   static constexpr int kCols = 33;
@@ -63,6 +65,7 @@ class WideExtender {
   bool scroll_scene_ = false;
 
   RingView ring_;
+  bool ring_shown_ = false;
   std::vector<Row> rows_;
   int row_of_line_[240] = {};
   int lat_v_ = 0, lat_s_ = 0;  // rows down, tiles across; v = 0 means none
