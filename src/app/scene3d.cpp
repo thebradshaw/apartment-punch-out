@@ -22,7 +22,7 @@ constexpr uint8_t kNone = VoxelFigure::kNone;
 
 struct View { const char* name; float yaw, pitch, zoom; };
 constexpr View kViews[] = {
-    {"Front row", -13 * kDeg, -7 * kDeg, 1.05f},
+    {"Front row", 13 * kDeg, -7 * kDeg, 1.05f},
     {"Straight on", 0, 0, 1.0f},
     {"Corner", -24 * kDeg, -3 * kDeg, 1.0f},
     {"Other corner", 24 * kDeg, -3 * kDeg, 1.0f},
@@ -416,7 +416,7 @@ void Scene3D::draw_ring(const Camera& base, const Camera& cam) {
     if (!f.sprite && f.foot_x < 150) mac_z = std::min(mac_z, z);
   }
   for (Placed& p : order)
-    if (p.f->sprite && p.z > mac_z - 34) p.z = std::max(3.0f, mac_z - 34);
+    if (p.f->sprite && p.z > mac_z - 38) p.z = std::max(3.0f, mac_z - 38);
   std::sort(order.begin(), order.end(), [](const Placed& a, const Placed& b) { return a.z < b.z; });
 
   for (const Placed& o : order) {

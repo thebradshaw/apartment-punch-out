@@ -61,6 +61,18 @@ void QuadBatch::quad(const Vec3& a, const Vec3& b, const Vec3& c, const Vec3& d,
   push(p, col, nullptr);
 }
 
+void QuadBatch::quad_grown(const Vec3& a, const Vec3& b, const Vec3& c, const Vec3& d, float grow, SDL_FColor col) {
+  if (tex_) { flush(); tex_ = nullptr; }
+  SDL_FPoint p[4] = {cam_->project(a), cam_->project(b), cam_->project(c), cam_->project(d)};
+  const float mx = (p[0].x + p[1].x + p[2].x + p[3].x) / 4, my = (p[0].y + p[1].y + p[2].y + p[3].y) / 4;
+  for (SDL_FPoint& q : p) {
+    const float dx = q.x - mx, dy = q.y - my, len = std::max(0.01f, std::sqrt(dx * dx + dy * dy));
+    q.x += dx / len * grow * 1.3f;
+    q.y += dy / len * grow * 1.3f;
+  }
+  push(p, col, nullptr);
+}
+
 void QuadBatch::quad_shaded(const Vec3 p[4], const SDL_FColor col[4]) {
   quad(p[0], p[1], p[2], p[3], col[0]);
   if (verts_.empty()) return;  // just drawn: a full batch
@@ -212,7 +224,7 @@ void VoxelFigure::build(const std::vector<uint8_t>& px, int w, int h) {
     }
   }
   for (size_t p = 1; p < parts.size(); ++p)
-    if (edge[p]) parts[p].forward = 9.0f * std::min(1.0f, 1.6f * float(inside[p]) / float(edge[p])) *
+    if (edge[p]) parts[p].forward = 13.0f * std::min(1.0f, 1.6f * float(inside[p]) / float(edge[p])) *
                                     std::min(1.0f, float(parts[p].area) / 60.0f);
 
   std::vector<uint8_t> region(n);
@@ -222,8 +234,8 @@ void VoxelFigure::build(const std::vector<uint8_t>& px, int w, int h) {
   inflate(region, W, H, each);
   for (size_t i = 0; i < n; ++i) {
     if (!body[i]) continue;
-    const float trunk = 21.0f * std::tanh(0.90f * std::sqrt(std::max(0.0f, whole[i])) / 21.0f);
-    const float limb = 12.0f * std::tanh(1.15f * std::sqrt(std::max(0.0f, each[i])) / 12.0f);
+    const float trunk = 17.0f * std::tanh(0.72f * std::sqrt(std::max(0.0f, whole[i])) / 17.0f);
+    const float limb = 17.0f * std::tanh(1.45f * std::sqrt(std::max(0.0f, each[i])) / 17.0f);
     height[i] = 1.0f + trunk + limb + (part[i] > 0 ? parts[part[i]].forward : -1.0f);
   }
   // Lines inside the figure lie just under the surface around them, so that
@@ -248,22 +260,25 @@ void VoxelFigure::build(const std::vector<uint8_t>& px, int w, int h) {
     height[i] = std::max(0.6f, height[i]);
   }
 
-  // How far the surroundings stick out, for shade in creases and under chins.
-  for (int y = 1; y < H - 1; ++y)
-    for (int x = 1; x < W - 1; ++x) {
-      const size_t i = size_t(y) * W + x;
+  // Light falls on a smoothed copy, so that the bands have clean edges. Lines
+  // are left out of it: they are drawn, not carved.
+  smooth = height;
+  std::vector<float> next(n);
+  for (int pass = 0; pass < 2; ++pass) {
+    for (size_t i = 0; i < n; ++i) {
       if (!body[i]) continue;
-      float sum = 0;
-      int count = 0;
-      for (int dy = -2; dy <= 2; ++dy)
-        for (int dx = -2; dx <= 2; ++dx) {
-          const int nx = x + dx, ny = y + dy;
-          if (nx < 1 || ny < 1 || nx >= W - 1 || ny >= H - 1) continue;
-          const size_t j = size_t(ny) * W + nx;
-          if (body[j]) { sum += height[j]; ++count; }
-        }
-      smooth[i] = sum / float(count);
+      float sum = 0, weight = 0;
+      for (int k = 0; k < 9; ++k) {
+        const size_t j = i + size_t(W) * size_t(k / 3) + size_t(k % 3) - size_t(W) - 1;
+        if (!body[j] || ink(j) || (!ink(i) && part[j] != part[i])) continue;
+        const float q = k == 4 ? 2.0f : 1.0f;
+        sum += smooth[j] * q;
+        weight += q;
+      }
+      next[i] = weight > 0 ? sum / weight : smooth[i];
     }
+    smooth.swap(next);
+  }
 
   for (int y = 1; y < H - 1; ++y)
     for (int x = 1; x < W - 1; ++x) {
@@ -271,51 +286,78 @@ void VoxelFigure::build(const std::vector<uint8_t>& px, int w, int h) {
       Cell& c = cells_[i];
       if (!body[i]) continue;
       c.front = int8_t(std::lround(height[i]));
-      c.back = int8_t(-std::lround(0.5f * std::sqrt(std::max(1.0f, whole[i]))));
-      // The outline is only a line on the front: behind it the body goes on
-      // in the colour just inside.
-      c.side = c.color;
-      if (ink(i)) {
+      c.back = int8_t(-std::lround(0.35f * std::sqrt(std::max(1.0f, whole[i]))));
+      c.cloth = dark[i] && broad[i];
+      // The game's outline is right only from straight ahead: from any other
+      // angle the body goes on beyond it. Those pixels take the colour just
+      // inside, and draw() puts a line around whatever edge is really seen.
+      bool rim = false;
+      for (int k = 0; k < 9; ++k) rim |= !body[i + size_t(W) * size_t(k / 3) + size_t(k % 3) - size_t(W) - 1];
+      if (ink(i) && rim) {
         float best = whole[i];
         for (int dy = -3; dy <= 3; ++dy)
           for (int dx = -3; dx <= 3; ++dx) {
             const int nx = x + dx, ny = y + dy;
             if (nx < 1 || ny < 1 || nx >= W - 1 || ny >= H - 1) continue;
             const size_t j = size_t(ny) * W + nx;
-            if (body[j] && !ink(j) && whole[j] > best) { best = whole[j]; c.side = cells_[j].color; }
+            if (body[j] && !ink(j) && whole[j] > best) {
+              best = whole[j];
+              c.color = px[size_t(ny - 1) * w + nx - 1];
+              c.cloth = dark[j];
+            }
           }
       }
-      c.cloth = dark[i] && broad[i];
-      // Light from the upper left.
+      // Light from the upper left, in three flat bands.
       auto slope = [&](size_t a, size_t b) {
-        const float ha = body[a] ? (ink(a) ? height[i] - 0.8f : height[a]) : height[i] - 3;
-        const float hb = body[b] ? (ink(b) ? height[i] - 0.8f : height[b]) : height[i] - 3;
-        return std::clamp(ha - hb, -4.0f, 4.0f) * 0.34f;
+        const float ha = body[a] ? smooth[a] : smooth[i] - 3, hb = body[b] ? smooth[b] : smooth[i] - 3;
+        return std::clamp(ha - hb, -6.0f, 6.0f) * 0.36f;
       };
       const float nx = slope(i - 1, i + 1), ny = slope(i + W, i - W);
-      const float len = std::sqrt(nx * nx + ny * ny + 1);
-      const float lambert = std::max(0.0f, (-0.45f * nx + 0.55f * ny + 0.70f) / len);
-      const float crease = std::clamp((smooth[i] - height[i]) * 0.05f, 0.0f, 0.25f);
+      const float lambert = (-0.56f * nx + 0.58f * ny + 0.59f) / std::sqrt(nx * nx + ny * ny + 1);
       // Shadows that gloves, chins and arms throw on what is behind them.
-      float shadow = 0;
-      for (int k = 2; k <= 9; ++k) {
+      bool shadow = false;
+      for (int k = 2; k <= 10 && !shadow; ++k) {
         const int lx = x - (k * 2 + 1) / 3, ly = y - k;
         if (lx < 1 || ly < 1) break;
         const size_t j = size_t(ly) * W + lx;
-        if (body[j]) shadow = std::max(shadow, height[j] - height[i] - 1.5f - 1.1f * float(k));
+        shadow = body[j] && smooth[j] - smooth[i] > 3.0f + 1.4f * float(k);
       }
-      const float shade = 1.0f - 0.34f * std::min(1.0f, shadow / 2.5f);
-      c.light = uint8_t(std::lround(24 * std::clamp((0.33f + 0.96f * lambert - crease) * shade, 0.28f, 1.15f)));
+      c.light = lambert < 0.43f || shadow ? kShade : lambert > 0.95f ? kBright : kPlain;
     }
+  clean_bands();
 }
 
-// Black clothes and hair would show no shape at all, so they are lit as a
-// very dark grey.
-SDL_FColor VoxelFigure::lit(const Cell& c, uint8_t color, float light) {
-  if (!c.cloth) return nes_color(color, light);
-  const SDL_FColor k = nes_color(color);
-  const float add = 0.12f * light * light * std::max(0.0f, 1.0f - 1.5f * std::max({k.r, k.g, k.b}));
-  return {std::min(1.0f, k.r * light + add), std::min(1.0f, k.g * light + add), std::min(1.0f, k.b * light + add * 1.15f), 1};
+// Single pixels that differ from their surroundings look like dirt in flat
+// colours: each takes the band most of its neighbours have.
+void VoxelFigure::clean_bands() {
+  for (int pass = 0; pass < 2; ++pass) {
+    const std::vector<Cell> from = cells_;
+    const int W = w_ + 2;
+    for (int y = 1; y <= h_; ++y)
+      for (int x = 1; x <= w_; ++x) {
+        const size_t i = size_t(y) * W + x;
+        if (from[i].color == kNone) continue;
+        int count[3] = {};
+        for (int k = 0; k < 9; ++k) {
+          const Cell& o = from[i + size_t(W) * size_t(k / 3) + size_t(k % 3) - size_t(W) - 1];
+          if (o.color == from[i].color) ++count[o.light];
+        }
+        const int all = count[0] + count[1] + count[2];
+        for (int b = 0; b < 3; ++b)
+          if (count[b] * 2 > all) cells_[i].light = Band(b);
+      }
+  }
+}
+
+// Flat cel colours. Shadows lean towards blue. Black clothes and hair would
+// show no shape at all, so they are lit as a very dark grey.
+SDL_FColor VoxelFigure::lit(const Cell& c, Band band) {
+  static constexpr float kBand[3][3] = {{0.56f, 0.52f, 0.66f}, {1, 1, 1}, {1.16f, 1.16f, 1.14f}};
+  static constexpr float kCloth[3] = {0.05f, 0.12f, 0.24f};
+  const SDL_FColor k = nes_color(c.color);
+  const float* m = kBand[band];
+  const float add = c.cloth ? kCloth[band] * std::max(0.0f, 1.0f - 1.5f * std::max({k.r, k.g, k.b})) : 0;
+  return {std::min(1.0f, k.r * m[0] + add), std::min(1.0f, k.g * m[1] + add), std::min(1.0f, k.b * m[2] + add * 1.15f), 1};
 }
 
 void VoxelFigure::draw(QuadBatch& out, const Camera& cam, const Vec3& foot, float foot_x, float foot_y,
@@ -330,33 +372,63 @@ void VoxelFigure::draw(QuadBatch& out, const Camera& cam, const Vec3& foot, floa
   auto Y = [&](int y) { return foot.y + (foot_y - float(y)) * sy; };
   auto Z = [&](int z) { return foot.z + float(z) * sz; };
 
+  if (ez <= 0) return;  // seen from behind: never happens in this view
+
+  // The line around the figure: everything once in black, a little larger.
+  const SDL_FColor line{0.035f, 0.03f, 0.05f, 1};
+  const float grow = kLine * cam.focal / cam.dist * sx;
+  for (int y = 0; y < h_; ++y)
+    for (int x = 0; x < w_; ++x) {
+      const Cell& c = at(x, y);
+      if (c.color == kNone) continue;
+      const float x0 = X(x), x1 = X(x + 1), y0 = Y(y), y1 = Y(y + 1), f = Z(c.front), b = Z(c.back);
+      // Only cells near an edge, or standing out from their surroundings,
+      // can reach past the figure's outline.
+      auto step = [&](const Cell& o) { return o.color == kNone || c.front - o.front >= 2; };
+      const bool l = step(at(x - 1, y)), r = step(at(x + 1, y)), t = step(at(x, y - 1)), u = step(at(x, y + 1));
+      if (!l && !r && !t && !u) continue;
+      out.quad_grown({x0, y0, f}, {x1, y0, f}, {x1, y1, f}, {x0, y1, f}, grow, line);
+      if (l && ex < float(x)) out.quad_grown({x0, y0, b}, {x0, y1, b}, {x0, y1, f}, {x0, y0, f}, grow, line);
+      if (r && ex > float(x + 1)) out.quad_grown({x1, y0, b}, {x1, y1, b}, {x1, y1, f}, {x1, y0, f}, grow, line);
+      if (t && ey < float(y)) out.quad_grown({x0, y0, b}, {x1, y0, b}, {x1, y0, f}, {x0, y0, f}, grow, line);
+      if (u && ey > float(y + 1)) out.quad_grown({x0, y1, b}, {x1, y1, b}, {x1, y1, f}, {x0, y1, f}, grow, line);
+    }
+
   auto cell = [&](int x, int y) {
     const Cell& c = at(x, y);
     if (c.color == kNone) return;
     const float x0 = X(x), x1 = X(x + 1), y0 = Y(y), y1 = Y(y + 1), front = Z(c.front);
-    // The part of a side not hidden by its neighbour.
-    auto wall = [&](const Cell& n, float light, auto&& emit) {
-      if (n.color == kNone) emit(Z(c.back), lit(c, c.side, light));
-      // Steps in a rounded surface take its light, or they would hide its
-      // shape when seen from an angle.
-      else if (n.front < c.front) emit(Z(n.front), lit(c, c.color, (0.35f + 0.68f * light) * float(c.light) / 24.0f));
+    // Where a part stands well clear of what is behind it on the side turned
+    // away from the eye, its edge gets a line too.
+    constexpr int kClear = 6;
+    auto clear_of = [&](const Cell& o) { return o.color != kNone && c.front - o.front >= kClear; };
+    const float lx = kLine * sx, ly = kLine * sy;
+    if (ex > float(x) && clear_of(at(x - 1, y))) out.quad({x0 - lx, y0, front}, {x0, y0, front}, {x0, y1, front}, {x0 - lx, y1, front}, line);
+    if (ex < float(x + 1) && clear_of(at(x + 1, y))) out.quad({x1, y0, front}, {x1 + lx, y0, front}, {x1 + lx, y1, front}, {x1, y1, front}, line);
+    if (ey < float(y + 1) && clear_of(at(x, y + 1))) out.quad({x0, y1, front}, {x1, y1, front}, {x1, y1 - ly, front}, {x0, y1 - ly, front}, line);
+    if (ey > float(y) && clear_of(at(x, y - 1))) out.quad({x0, y0 + ly, front}, {x1, y0 + ly, front}, {x1, y0, front}, {x0, y0, front}, line);
+    // The part of a side not hidden by its neighbour. Steps in a rounded
+    // surface take its light, which keeps the bands flat. The outer sides
+    // are lit by the way they face.
+    auto wall = [&](const Cell& n, bool shaded, auto&& emit) {
+      if (n.color == kNone) emit(Z(c.back), lit(c, shaded || c.light == kShade ? kShade : kPlain));
+      else if (n.front < c.front) emit(Z(n.front), lit(c, c.light));
     };
-    if (ex < float(x)) wall(at(x - 1, y), 0.84f, [&](float b, SDL_FColor k) { out.quad({x0, y0, b}, {x0, y1, b}, {x0, y1, front}, {x0, y0, front}, k); });
-    if (ex > float(x + 1)) wall(at(x + 1, y), 0.62f, [&](float b, SDL_FColor k) { out.quad({x1, y0, b}, {x1, y1, b}, {x1, y1, front}, {x1, y0, front}, k); });
-    if (ey < float(y)) wall(at(x, y - 1), 0.96f, [&](float b, SDL_FColor k) { out.quad({x0, y0, b}, {x1, y0, b}, {x1, y0, front}, {x0, y0, front}, k); });
-    if (ey > float(y + 1)) wall(at(x, y + 1), 0.5f, [&](float b, SDL_FColor k) { out.quad({x0, y1, b}, {x1, y1, b}, {x1, y1, front}, {x0, y1, front}, k); });
+    if (ex < float(x)) wall(at(x - 1, y), false, [&](float b, SDL_FColor k) { out.quad({x0, y0, b}, {x0, y1, b}, {x0, y1, front}, {x0, y0, front}, k); });
+    if (ex > float(x + 1)) wall(at(x + 1, y), true, [&](float b, SDL_FColor k) { out.quad({x1, y0, b}, {x1, y1, b}, {x1, y1, front}, {x1, y0, front}, k); });
+    if (ey < float(y)) wall(at(x, y - 1), false, [&](float b, SDL_FColor k) { out.quad({x0, y0, b}, {x1, y0, b}, {x1, y0, front}, {x0, y0, front}, k); });
+    if (ey > float(y + 1)) wall(at(x, y + 1), true, [&](float b, SDL_FColor k) { out.quad({x0, y1, b}, {x1, y1, b}, {x1, y1, front}, {x0, y1, front}, k); });
   };
   auto face = [&](int a, int b, int y) {  // columns a to b, all alike
     const Cell& c = at(a, y);
     const float z = Z(c.front);
     out.quad({X(a), Y(y), z}, {X(b + 1), Y(y), z}, {X(b + 1), Y(y + 1), z}, {X(a), Y(y + 1), z},
-             lit(c, c.color, float(c.light) / 24.0f));
+             lit(c, c.light));
   };
   auto same = [&](int a, int b, int y) {
     const Cell &p = at(a, y), &q = at(b, y);
     return p.color == q.color && p.front == q.front && p.light == q.light;
   };
-  if (ez <= 0) return;  // seen from behind: never happens in this view
   auto row = [&](int y) {
     for (int x = 0; x <= std::min(split_x, w_ - 1);) {
       int e = x;
@@ -389,7 +461,7 @@ void VoxelFigure::draw_shadow(QuadBatch& out, const Vec3& foot, float foot_x, fl
       if (hi > 0) {
         const float l = std::max(0.0f, lo);
         const float xa = foot.x + (float(x) - foot_x) * sx, xb = foot.x + (float(e + 1) - foot_x) * sx;
-        const float zh = std::max(0.0f, foot.z - hi * kBack), zl = std::max(0.0f, foot.z - l * kBack);
+        const float zh = std::max(0.0f, foot.z - hi * kBack), zl = std::max(0.0f, foot.z - l * kBack) + 0.4f;  // overlaps the next row
         if (zl > zh) out.quad({xa + hi * kRight, 0, zh}, {xb + hi * kRight, 0, zh}, {xb + l * kRight, 0, zl}, {xa + l * kRight, 0, zl}, col);
       }
       x = e;

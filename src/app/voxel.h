@@ -40,7 +40,9 @@ class QuadBatch {
   void begin(SDL_Renderer* ren, const Camera& cam) { ren_ = ren; cam_ = &cam; quads_ = 0; }
   // Corners go around the quad.
   void quad(const Vec3& a, const Vec3& b, const Vec3& c, const Vec3& d, SDL_FColor col);
-  // The same with a colour for each corner.
+  // Made larger on screen by `grow` pixels in every direction.
+  void quad_grown(const Vec3& a, const Vec3& b, const Vec3& c, const Vec3& d, float grow, SDL_FColor col);
+  // The same as quad() with a colour for each corner.
   void quad_shaded(const Vec3 p[4], const SDL_FColor col[4]);
   void quad_tex(const Vec3 p[4], const SDL_FPoint uv[4], SDL_FColor col, SDL_Texture* tex);
   void box(const Vec3& lo, const Vec3& hi, SDL_FColor col);
@@ -62,7 +64,8 @@ SDL_FColor nes_color(uint8_t index, float light = 1.0f, float alpha = 1.0f);
 // A flat drawing given a rounded body. Each pixel becomes a bar whose length
 // adds up the roundness of the whole body, the roundness of its own part (a
 // patch of colour between drawn lines: a glove, a cheek, a muscle) and a step
-// forward for parts that lie in front of the body.
+// forward for parts that lie in front of the body. Coloured like a cel: flat
+// bands of light, and a black line around the edge as seen from the camera.
 class VoxelFigure {
  public:
   static constexpr uint8_t kNone = 0xFF;
@@ -80,14 +83,17 @@ class VoxelFigure {
   int height() const { return h_; }
 
  private:
+  enum Band : uint8_t { kShade, kPlain, kBright };
+  static constexpr float kLine = 0.9f;  // width of the outline, in NES pixels
   struct Cell {
-    uint8_t color = kNone, side = kNone;  // side: colour of the bar's sides
-    uint8_t light = 24;                   // of the front, in 24ths
-    bool cloth = false;                   // black clothes or hair, not a drawn line
+    uint8_t color = kNone;
+    Band light = kPlain;
+    bool cloth = false;  // black clothes or hair, not a drawn line
     int8_t front = 0, back = 0;
   };
   const Cell& at(int x, int y) const { return cells_[size_t(y + 1) * (w_ + 2) + x + 1]; }
-  static SDL_FColor lit(const Cell& c, uint8_t color, float light);
+  void clean_bands();
+  static SDL_FColor lit(const Cell& c, Band band);
   int w_ = 0, h_ = 0;
   std::vector<uint8_t> source_;
   std::vector<Cell> cells_;  // with an empty border of one
