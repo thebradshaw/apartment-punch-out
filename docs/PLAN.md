@@ -18,7 +18,7 @@ Agreed 2026-12-17.
 - [ ] Frame-by-frame comparison tests against a trusted emulator's output
 - [x] Run-ahead (0-2 frames) to remove the game's built-in input delay
 
-## 2. Modern presentation and launcher (in progress)
+## 2. Modern presentation and launcher
 - [x] Game logic at 60 Hz on its own clock; frames shown on the next refresh of 120 Hz+ displays; VSync off option
 - [x] Widescreen v2: continues each screen's own tile patterns (row period, diagonal repeat, borrowing from matching rows)
 - [x] Pixel shape: TV 8:7 or square
@@ -47,5 +47,9 @@ Agreed 2026-12-17.
   whose turn it is runs the game with no added delay and streams the buttons;
   the other copy follows. Rejoin and late join by code
 
-## 4. Later: 3D mode
+- [x] Career saved automatically and continued from the launcher, for one player and
+  for two (same room or online)
+- Version 1.0 is everything above
+
+## 4. After 1.0: 3D mode
 - Voxel mode in the style of 3dSen, built from the player's ROM graphics

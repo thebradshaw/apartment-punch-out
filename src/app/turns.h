@@ -24,6 +24,9 @@ class TurnTracker {
 
   bool two_players() const { return mode_ != PlayerMode::Single; }
   int player() const { return player_; }  // 0 or 1
+  PlayerMode mode() const { return mode_; }
+  int wins() const { return wins_; }
+  int losses() const { return losses_; }
   // Changes whenever a fight is won or lost.
   int record() const { return wins_ * 100 + losses_; }
   // Between bells: menus, results, the training scene, introductions.

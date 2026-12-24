@@ -94,3 +94,14 @@ community [SDL_GameControllerDB](https://github.com/mdqinc/SDL_GameControllerDB)
 pad is in neither, pressing a button on it in the launcher opens a setup screen;
 the result is kept in `controllers.txt` beside the settings. Settings > "Set up a
 controller" opens the same screen for any pad.
+
+## Saved careers
+
+The career saves itself between rounds and fights: one per game for one player,
+one for two (shared by same-room and online play, kept by the host's computer).
+Choose it again in the launcher to continue. Leaving during a round goes back to
+just before its bell, and a game over removes the save. The files are in the
+`careers` folder beside the settings. They are tied to the save state version
+(`kStateVersion` in `src/core/nes.cpp`): raising it makes old careers unreadable.
+
+`apo_career_test <rom>` checks all of this with a scripted player.

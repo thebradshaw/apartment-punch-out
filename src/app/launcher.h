@@ -18,8 +18,8 @@ class Launcher {
  public:
   enum class Result { None, Start, Quit };
 
-  Launcher(SDL_Window* win, SDL_Renderer* ren, Settings& s, OnlineSession& online)
-      : win_(win), ren_(ren), s_(s), setup_(s, online), look_(ren) {}
+  Launcher(SDL_Window* win, SDL_Renderer* ren, Settings& s, OnlineSession& online, const CareerSave& careers)
+      : win_(win), ren_(ren), s_(s), careers_(careers), setup_(s, online, careers), look_(ren) {}
 
   // Handles one event; returns Start or Quit when the menu is done.
   Result handle(const SDL_Event& e);
@@ -31,6 +31,8 @@ class Launcher {
   void scan_for_roms();
 
   const std::string& status() const { return status_; }
+  // Back from the game: look at the saved careers again.
+  void refresh() { native_checked_ = GameVersion::Unknown; }
   PlayerSetup& setup() { return setup_; }
   // The controller used last in the menus, 0 if none.
   SDL_JoystickID last_pad() const { return last_pad_; }
@@ -48,6 +50,7 @@ class Launcher {
   SDL_Window* win_;
   SDL_Renderer* ren_;
   Settings& s_;
+  const CareerSave& careers_;
   PlayerSetup setup_;
   Look look_;
   int cursor_ = 0;
@@ -70,6 +73,7 @@ class Launcher {
   // Whether the recompiled module for the selected game is installed.
   GameVersion native_checked_ = GameVersion::Unknown;
   bool native_found_ = false;
+  CareerSave::Info saved_[2];  // one player, two players
   std::string status_;
   std::string pending_path_;
   SDL_Mutex* pending_lock_ = SDL_CreateMutex();
