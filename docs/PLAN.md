@@ -18,7 +18,7 @@ Agreed 2026-12-17.
 - [ ] Frame-by-frame comparison tests against a trusted emulator's output
 - [x] Run-ahead (0-2 frames) to remove the game's built-in input delay
 
-## 2. Modern presentation and launcher (in progress)
+## 2. Modern presentation and launcher
 - [x] Game logic at 60 Hz on its own clock; frames shown on the next refresh of 120 Hz+ displays; VSync off option
 - [x] Widescreen v2: continues each screen's own tile patterns (row period, diagonal repeat, borrowing from matching rows)
 - [x] Pixel shape: TV 8:7 or square
@@ -47,11 +47,15 @@ Agreed 2026-12-17.
   whose turn it is runs the game with no added delay and streams the buttons;
   the other copy follows. Rejoin and late join by code
 
-## 4. 3D mode (in progress)
+- [x] Career saved automatically and continued from the launcher, for one player and
+  for two (same room or online)
+- Version 1.0 is everything above
+
+## 4. After 1.0: 3D mode (in progress)
 - [x] Fights: opponent, Mac and referee as voxel figures, real ropes and
   posts, raised crowd and score boxes, shadows. All taken from the picture the
   game draws (src/app/scene3d.cpp), so timing and play don't change
 - [x] Other screens as reliefs: lettering, portraits and sprites stand out
 - [x] Switch between 2D and 3D at any moment; free camera and five ready views
-- [ ] Launcher option (after 1.0 is merged)
+- [x] 3D or 2D chosen on the launcher's settings page
 - [ ] Refinement per screen and opponent, from playtesting

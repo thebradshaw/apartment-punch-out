@@ -73,6 +73,8 @@ class Nes : public Bus {
   // to another player.
   std::vector<uint8_t> save_bytes(bool compact);
   bool load_bytes(const std::vector<uint8_t>& data, bool compact, std::string& err);
+  // Whether load_bytes understands the data's format.
+  static bool readable(const std::vector<uint8_t>& data);
 
   // Audio produced since the last call, mono float at the chosen rate.
   void set_sample_rate(double rate) { apu_->set_sample_rate(rate); }

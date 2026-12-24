@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(ApartmentPunchOut LANGUAGES C CXX)
+project(ApartmentPunchOut VERSION 1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -48,7 +48,7 @@ else()
     message(WARNING "mbed TLS not found (libmbedtls-dev): online play won't work in this build")
   endif()
 endif()
-add_library(apo_online STATIC src/app/online.cpp src/app/turns.cpp)
+add_library(apo_online STATIC src/app/online.cpp src/app/turns.cpp src/app/career.cpp)
 target_link_libraries(apo_online PUBLIC apo_core apo_netplay)
 
 if(APO_BUILD_APP)
@@ -71,11 +71,16 @@ if(APO_BUILD_APP)
   src/app/scene3d.cpp src/app/voxel.cpp
   src/app/look.cpp src/app/models.cpp src/app/pads.cpp)
   target_include_directories(apartment_punch_out PRIVATE src)
+  target_compile_definitions(apartment_punch_out PRIVATE APO_VERSION="${PROJECT_VERSION}")
   if(WIN32)
     target_sources(apartment_punch_out PRIVATE assets/app.rc)  # exe icon
   endif()
   target_link_libraries(apartment_punch_out PRIVATE apo_online SDL3::SDL3)
 endif()
+
+# Saving and continuing a career. Needs a ROM.
+add_executable(apo_career_test tests/career_test.cpp)
+target_link_libraries(apo_career_test PRIVATE apo_online)
 
 add_executable(apo_state_test tests/state_test.cpp)
 target_link_libraries(apo_state_test PRIVATE apo_core)

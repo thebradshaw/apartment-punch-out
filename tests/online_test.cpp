@@ -7,11 +7,13 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <functional>
 #include <map>
 #include <string>
 #include <thread>
 
+#include "app/career.h"
 #include "app/online.h"
 #include "netplay/relay_server.h"
 #include "script.h"
@@ -41,9 +43,9 @@ struct Side {
     if (!nes.load(rom, err)) { std::printf("%s\n", err.c_str()); std::exit(1); }
     net.set_clock(game_clock);
   }
-  void begin() {
+  void begin(bool resumed = false) {
     std::string err;
-    CHECK(net.attach(nes, turns, err));
+    CHECK(net.attach(nes, turns, err, resumed));
     running = true;
   }
   void tick() {
@@ -271,6 +273,41 @@ int main(int argc, char** argv) {
   run({&stays, &d}, 400);
   CHECK(differences(stays, d, from + 60, n) == 0 && n > 100);
   std::printf("  %d shared frames compared\n", n);
+
+  std::printf("a saved career goes on online\n");
+  {
+    const std::filesystem::path dir = std::filesystem::temp_directory_path() / "apo_online_test";
+    std::filesystem::remove_all(dir);
+    CareerSave save(dir);
+    Side c("host", rom), d("friend", rom);
+    const GameVersion v = c.nes.cart().version;
+    c.script.mode = 'l';
+    c.turns.start(PlayerMode::SwapOnLoss);
+    save.begin(v, true, false, c.turns);
+    for (int f = 1; f < 9000 && c.turns.losses() < 1; ++f) {
+      c.nes.set_buttons(0, c.script.step(c.nes, f));
+      c.nes.run_frame();
+      c.nes.discard_audio();
+      c.turns.update(c.nes.ram());
+      save.frame(c.nes, c.turns);
+    }
+    for (int f = 0; f < 70; ++f) { c.nes.run_frame(); c.turns.update(c.nes.ram()); save.frame(c.nes, c.turns); }
+    save.end();
+    Side e("host again", rom);
+    CHECK(save.resume(e.nes, e.turns, true, err));
+    e.net.host(url, e.nes.cart().sha1, e.turns.mode());
+    CHECK(wall(&e, nullptr, [&] { return e.net.status() == OnlineSession::Status::Lobby; }));
+    d.net.join(url, e.net.code());
+    CHECK(wall(&e, &d, [&] { return e.net.partner_here() && !d.net.sha1().empty(); }));
+    e.begin(true);
+    run({&e, &d}, 900, [&] { return d.net.frame() > 400; });
+    // The host lost the last fight, so the friend is up.
+    CHECK(d.running && d.net.my_turn() && !e.net.my_turn());
+    CHECK(d.turns.losses() == 1 && d.turns.mode() == PlayerMode::SwapOnLoss);
+    CHECK(differences(e, d, 0, n) == 0 && n > 100);
+    std::printf("  %d shared frames compared\n", n);
+    std::filesystem::remove_all(dir);
+  }
 
   std::printf(g_failures ? "%d FAILURES\n" : "online play OK\n", g_failures);
   return g_failures ? 1 : 0;

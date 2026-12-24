@@ -228,6 +228,13 @@ bool Nes::load_file(const std::string& path, std::string& err) {
   return load_bytes(std::vector<uint8_t>((std::istreambuf_iterator<char>(f)), {}), false, err);
 }
 
+bool Nes::readable(const std::vector<uint8_t>& data) {
+  uint32_t version = 0;
+  if (data.size() < 4 + sizeof version || std::memcmp(data.data(), kStateMagic, 4) != 0) return false;
+  std::memcpy(&version, data.data() + 4, sizeof version);
+  return version == kStateVersion;
+}
+
 bool Nes::load_bytes(const std::vector<uint8_t>& data, bool compact, std::string& err) {
   try {
     Archive a(data);

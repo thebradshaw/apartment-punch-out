@@ -11,7 +11,7 @@ namespace apo {
 // ship, and drawn by a little flat-shaded software renderer.
 enum class Model {
   None, Glove, TwoGloves, Globe, Cartridge, GoldCartridge, Gear, Chip, WideTv, PixelHeart, CrtTv,
-  Frame, Stopwatch, TornTv, BigTv, OldTv, PunchPad, Bolt, Pad, Bell, Door
+  Frame, Stopwatch, TornTv, BigTv, OldTv, PunchPad, Bolt, Pad, Bell, Door, VoxelBoxer
 };
 
 class ModelView {

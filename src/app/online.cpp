@@ -369,7 +369,7 @@ void OnlineSession::need_state() {
   send(partner_, {kNeedState});
 }
 
-bool OnlineSession::attach(Nes& nes, TurnTracker& turns, std::string& err) {
+bool OnlineSession::attach(Nes& nes, TurnTracker& turns, std::string& err, bool resumed) {
   nes_ = &nes;
   turns_ = &turns;
   wait_since_ = now();
@@ -381,7 +381,7 @@ bool OnlineSession::attach(Nes& nes, TurnTracker& turns, std::string& err) {
     return true;
   }
   frame_ = 0;
-  turns.start(mode_);
+  if (!resumed) turns.start(mode_);
   status_ = Status::Playing;
   send_state();
   return true;

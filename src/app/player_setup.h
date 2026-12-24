@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "app/career.h"
 #include "app/look.h"
 #include "app/online.h"
 #include "app/settings.h"
@@ -17,6 +18,7 @@ struct Controls {
   SDL_JoystickID pad[2] = {0, 0};
   int keyboard = 0;    // player who has the keyboard
   bool chosen = false; // set in the setup screens
+  bool resume = false; // continue the saved career
 };
 
 // The guided two-player screens, one question at a time: in the same room
@@ -27,8 +29,11 @@ class PlayerSetup {
   enum class Result { None, Start };
   enum Nav { kNone = -1, kUp, kDown, kLeft, kRight, kOk, kBack };
 
-  PlayerSetup(Settings& s, OnlineSession& online) : s_(s), online_(online) {}
+  PlayerSetup(Settings& s, OnlineSession& online, const CareerSave& careers) : s_(s), online_(online), careers_(careers) {}
 
+  // One player: asks whether to continue when there is a saved career.
+  // Otherwise returns Start right away.
+  Result open_single();
   void open_local();
   void open_online();
   bool is_open() const { return page_ != Page::Closed; }
@@ -42,7 +47,7 @@ class PlayerSetup {
   const Controls& controls() const { return controls_; }
 
  private:
-  enum class Page { Closed, Online, Rule, Pads, Code, Host, Join, Problem };
+  enum class Page { Closed, Career, Online, Rule, Pads, Code, Host, Join, Problem };
   struct Option { std::string title, detail; };
 
   void go(Page p);
@@ -55,6 +60,9 @@ class PlayerSetup {
 
   Settings& s_;
   OnlineSession& online_;
+  const CareerSave& careers_;
+  CareerSave::Info saved_;  // for the kind of game being set up
+  bool resume_ = false;
   Page page_ = Page::Closed;
   bool going_online_ = false;
   int cursor_ = 0;

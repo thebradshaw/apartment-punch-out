@@ -268,6 +268,22 @@ void heart(Mesh& m, float t) {
     }
 }
 
+// A little boxer made of cubes, guard up. Heads and gloves stick out.
+void voxel_boxer(Mesh& m) {
+  static const char* rows[12] = {"...hhh...", "...hhh...", "...sss...", ".r.sss.r.", "rrr.s.rrr", ".rsssssr.",
+                                 "..sssss..", "...sss...", "...bbb...", "..bbbbb..", "..bb.bb..", "..kk.kk.."};
+  constexpr float kStep = 0.145f, kHalf = 0.068f;
+  for (int y = 0; y < 12; ++y)
+    for (int x = 0; x < 9; ++x) {
+      const char c = rows[y][x];
+      if (c == '.') continue;
+      const uint32_t col = c == 'h' ? kDark : c == 's' ? 0xE0A070 : c == 'r' ? kRed : c == 'b' ? 0x3C6CF0 : kWhite;
+      const float px = float(x - 4) * kStep, py = (5.5f - float(y)) * kStep;
+      const int deep = c == 'r' ? 3 : (x >= 3 && x <= 5) || c == 'k' ? 2 : 1;
+      for (int z = -1; z < deep; ++z) m.box({px, py, float(z) * kStep}, {kHalf, kHalf, kHalf}, col);
+    }
+}
+
 void frame(Mesh& m) {
   const float w = 0.84f, h = 0.7f, b = 0.13f;
   auto side = [&](V3 a, V3 e, V3 c, V3 d) { m.quad(a, e, c, d, kWood); };
@@ -426,6 +442,7 @@ Mesh build(Model m, float t) {
     case Model::Bolt: bolt(o); break;
     case Model::Bell: bell(o, t); break;
     case Model::Door: door(o, t); break;
+    case Model::VoxelBoxer: voxel_boxer(o); break;
     default: break;
   }
   return o;

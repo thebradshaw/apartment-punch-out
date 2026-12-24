@@ -11,10 +11,12 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <filesystem>
 #include <string>
 #include <cmath>
 #include <vector>
 
+#include "app/career.h"
 #include "app/icon_data.h"
 #include "app/launcher.h"
 #include "app/scene3d.h"
@@ -103,8 +105,8 @@ void draw_label(SDL_Renderer* ren, const std::string& text, int player, int ww, 
 
 class Game {
  public:
-  Game(SDL_Window* win, SDL_Renderer* ren, Settings& s, OnlineSession& online)
-      : win_(win), ren_(ren), s_(s), online_(online) {}
+  Game(SDL_Window* win, SDL_Renderer* ren, Settings& s, OnlineSession& online, CareerSave& career)
+      : win_(win), ren_(ren), s_(s), online_(online), career_(career) {}
   ~Game() { stop(); }
 
   bool start(const Controls& controls, std::string& err) {
@@ -118,8 +120,14 @@ class Game {
     std::string module_err;
     nes_.use_native(std::string(base ? base : "") + native_module_name(nes_.cart().version), module_err);
     nes_.set_sample_rate(kRate);
+    const bool joined = online_.active() && !online_.hosting();
+    const bool two = online_.active() || s_.players != PlayerMode::Single;
     turns_.start(s_.players);
-    if (online_.active() && !online_.attach(nes_, turns_, err)) return false;
+    const bool resume = controls.resume && !joined;
+    if (resume && !career_.resume(nes_, turns_, two, err)) return false;
+    if (online_.active() && !online_.attach(nes_, turns_, err, resume)) return false;
+    // Online, the host's computer keeps the career.
+    if (!joined) career_.begin(nes_.cart().version, two, resume, turns_);
     SDL_AudioSpec spec{SDL_AUDIO_F32, 1, kRate};
     audio_ = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
     audio_started_ = false;
@@ -165,7 +173,7 @@ class Game {
     if (last_state_.empty()) { flash_title("No state saved yet this session (F5 saves)"); return; }
     std::string err;
     const bool ok = nes_.load_file(last_state_, err);
-    if (ok) turns_ = saved_turns_;
+    if (ok) { turns_ = saved_turns_; career_.jumped(turns_); }
     flash_title(ok ? "State loaded" : "Load failed: " + err);
   }
   void flash_title(const std::string& t) {
@@ -202,6 +210,7 @@ class Game {
   }
 
   void stop() {
+    career_.end();
     scene_.release();
     online_.leave();
     if (audio_) SDL_DestroyAudioStream(audio_);
@@ -275,6 +284,7 @@ class Game {
     nes_.run_frame();
     turns_.update(nes_.ram());
     online_.end_frame();
+    career_.frame(nes_, turns_);
     pcm_.clear();
     nes_.take_audio(pcm_);
     // Watching the other player needs no run-ahead: there is no input to hide.
@@ -387,6 +397,7 @@ class Game {
   SDL_Renderer* ren_;
   Settings& s_;
   OnlineSession& online_;
+  CareerSave& career_;
   Controls controls_;
   Nes nes_;
   Nes::Snapshot snap_;
@@ -442,7 +453,10 @@ int main(int argc, char** argv) {
   if (settings.fullscreen) SDL_SetWindowFullscreen(win, true);
 
   OnlineSession online;
-  Launcher launcher(win, ren, settings, online);
+  char* pref = SDL_GetPrefPath("ApartmentPunchOut", "ApartmentPunchOut");
+  CareerSave career(std::filesystem::path(reinterpret_cast<const char8_t*>(pref ? pref : "")) / "careers");
+  SDL_free(pref);
+  Launcher launcher(win, ren, settings, online, career);
   launcher.scan_for_roms();
   if (argc > 1) launcher.accept_rom(argv[1]);  // dragged onto the program
 
@@ -451,7 +465,7 @@ int main(int argc, char** argv) {
   std::vector<SDL_Joystick*> devices;
   std::vector<SDL_Gamepad*> all_pads;
   SDL_Gamepad* pads[2] = {};
-  Game game(win, ren, settings, online);
+  Game game(win, ren, settings, online, career);
   bool in_game = false, running = true;
 
   auto start_game = [&] {
@@ -540,6 +554,7 @@ int main(int argc, char** argv) {
         }
         if (back) {
           game.stop();
+          launcher.refresh();
           in_game = false;
           SDL_SetRenderVSync(ren, 1);
           SDL_SetWindowTitle(win, "Apartment Punch-Out");

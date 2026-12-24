@@ -15,12 +15,26 @@ const char* rule_name(PlayerMode m) {
   return m == PlayerMode::SwapOnLoss ? "only after a loss" : "after every fight";
 }
 
+std::string record_text(const CareerSave::Info& i) {
+  return std::to_string(i.wins) + (i.wins == 1 ? " win, " : " wins, ") + std::to_string(i.losses) +
+         (i.losses == 1 ? " loss" : " losses");
+}
+
 std::string pad_name(SDL_JoystickID id) {
   SDL_Gamepad* p = SDL_GetGamepadFromID(id);
   const char* n = p ? SDL_GetGamepadName(p) : nullptr;
   return n ? n : "Controller";
 }
 }  // namespace
+
+PlayerSetup::Result PlayerSetup::open_single() {
+  controls_ = Controls();
+  saved_ = careers_.peek(s_.game, false);
+  if (!saved_.found) return Result::Start;
+  going_online_ = false;
+  go(Page::Career);
+  return Result::None;
+}
 
 void PlayerSetup::open_local() {
   going_online_ = false;
@@ -41,7 +55,11 @@ void PlayerSetup::go(Page p) {
   } else {
     probe_.reset();
   }
-  if (p == Page::Rule) cursor_ = s_.players == PlayerMode::SwapOnLoss ? 1 : 0;
+  if (p == Page::Rule) {
+    saved_ = careers_.peek(s_.game, true);
+    resume_ = false;
+    cursor_ = !saved_.found && s_.players == PlayerMode::SwapOnLoss ? 1 : 0;
+  }
   if (p == Page::Pads) { controls_ = Controls(); claimed_ = 0; }
   if (p == Page::Code) { code_ = "    "; code_at_ = 0; }
 }
@@ -65,9 +83,18 @@ std::vector<PlayerSetup::Option> PlayerSetup::options() const {
     case Page::Online:
       return {{"Start a game", "You get a 4-letter code to give your friend."},
               {"Join a friend's game", "Type the 4-letter code your friend gives you."}};
-    case Page::Rule:
-      return {{"Swap after every fight", "Win or lose, the other player takes the next one."},
-              {"Swap only after a loss", "Keep winning and you keep the gloves."}};
+    case Page::Career:
+      return {{"Continue", record_text(saved_)}, {"New career", "Replaces the saved one at the first bell."}};
+    case Page::Rule: {
+      std::vector<Option> o = {{"Swap after every fight", "Win or lose, the other player takes the next one."},
+                               {"Swap only after a loss", "Keep winning and you keep the gloves."}};
+      if (saved_.found) {
+        for (Option& n : o) n.title = "New career: s" + n.title.substr(1);
+        o.insert(o.begin(), {"Continue your career: " + record_text(saved_),
+                             "Player " + std::to_string(saved_.player + 1) + " is up. You swap " + rule_name(saved_.mode) + "."});
+      }
+      return o;
+    }
     case Page::Pads: {
       if (claimed_ == 0) return {};
       if (claimed_ == 1) return {{"Choose again", ""}};
@@ -88,8 +115,13 @@ PlayerSetup::Result PlayerSetup::choose() {
     case Page::Online:
       go(cursor_ == 1 ? Page::Code : Page::Rule);
       return Result::None;
+    case Page::Career:
+      controls_.resume = cursor_ == 0;
+      page_ = Page::Closed;
+      return Result::Start;
     case Page::Rule: {
-      s_.players = cursor_ == 1 ? PlayerMode::SwapOnLoss : PlayerMode::SwapEveryFight;
+      resume_ = saved_.found && cursor_ == 0;
+      s_.players = resume_ ? saved_.mode : cursor_ == (saved_.found ? 2 : 1) ? PlayerMode::SwapOnLoss : PlayerMode::SwapEveryFight;
       s_.save();
       if (!going_online_) { go(Page::Pads); return Result::None; }
       Cartridge cart;
@@ -106,10 +138,13 @@ PlayerSetup::Result PlayerSetup::choose() {
       if (claimed_ < 2 || cursor_ == 1) { controls_ = Controls(); claimed_ = 0; cursor_ = 0; return Result::None; }
       if (s_.rom_for(s_.game).empty()) { problem("Choose a ROM for this game first."); return Result::None; }
       controls_.chosen = true;
+      controls_.resume = resume_;
       page_ = Page::Closed;
       return Result::Start;
     case Page::Host:
       if (options().size() == 1 || cursor_ == 1) { back(); return Result::None; }
+      controls_ = Controls();
+      controls_.resume = resume_;
       page_ = Page::Closed;
       return Result::Start;
     case Page::Join: back(); return Result::None;
@@ -223,7 +258,7 @@ PlayerSetup::Result PlayerSetup::tick() {
   if (online_.status() == OnlineSession::Status::Failed) { problem(online_.error()); return Result::None; }
   if (page_ == Page::Join) {
     if (!online_.sha1().empty() && s_.game != version_from_sha1(online_.sha1()) && !rom_for_room()) return Result::None;
-    if (online_.should_start() && rom_for_room()) { page_ = Page::Closed; return Result::Start; }
+    if (online_.should_start() && rom_for_room()) { controls_ = Controls(); page_ = Page::Closed; return Result::Start; }
   }
   return Result::None;
 }
@@ -231,7 +266,7 @@ PlayerSetup::Result PlayerSetup::tick() {
 bool PlayerSetup::point(float x, float y) {
   if (x < 24) return false;
   for (int i = 0; i < opt_n_; ++i)
-    if (y >= opt_y_[i] - 5 && y < opt_y_[i] + (page_ == Page::Online || page_ == Page::Rule ? 25 : 13)) { cursor_ = i; return true; }
+    if (y >= opt_y_[i] - 5 && y < opt_y_[i] + (page_ == Page::Online || page_ == Page::Rule || page_ == Page::Career ? 25 : 13)) { cursor_ = i; return true; }
   return false;
 }
 
@@ -257,7 +292,8 @@ void PlayerSetup::draw(Look& look) {
   // The model for the page or its highlighted choice, large behind the text.
   Model m = Model::None;
   switch (page_) {
-    case Page::Rule: m = cursor_ == 1 ? Model::Glove : Model::TwoGloves; break;
+    case Page::Career: m = cursor_ == 1 ? Model::Bell : Model::Glove; break;
+    case Page::Rule: m = cursor_ == (saved_.found ? 2 : 1) ? Model::Glove : Model::TwoGloves; break;
     case Page::Pads: m = Model::Pad; break;
     case Page::Host: case Page::Join: m = Model::Globe; break;
     case Page::Code: m = Model::Bell; break;
@@ -282,7 +318,11 @@ void PlayerSetup::draw(Look& look) {
       centered(230, 1, "There is nothing to set up on your router.", grey);
       break;
     }
-    case Page::Rule: title = "WHEN DO YOU SWAP?"; break;
+    case Page::Career: title = "YOUR CAREER"; break;
+    case Page::Rule:
+      title = saved_.found ? "YOUR SHARED CAREER" : "WHEN DO YOU SWAP?";
+      if (saved_.found) centered(56, 1, "A new career replaces the saved one at its first bell.", grey);
+      break;
     case Page::Pads: {
       title = "PICK YOUR CONTROLLERS";
       const float bw = 190, gap = 16, x0 = (cw - 2 * bw - gap) / 2;
@@ -356,7 +396,7 @@ void PlayerSetup::draw(Look& look) {
   const std::vector<Option> opts = options();
   opt_n_ = int(opts.size());
   if (cursor_ >= opt_n_) cursor_ = opt_n_ ? opt_n_ - 1 : 0;
-  const bool tall = page_ == Page::Online || page_ == Page::Rule;
+  const bool tall = page_ == Page::Online || page_ == Page::Rule || page_ == Page::Career;
   for (int i = 0; i < opt_n_; ++i) {
     const bool sel = i == cursor_;
     opt_y_[i] = y;

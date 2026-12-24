@@ -86,6 +86,11 @@ class Scene3D {
   // it, [2] sprites (or, in a fight, the crowd's faces).
   std::vector<uint32_t> layer_px_[3];
   SDL_Texture* layer_tex_[3] = {};
+  // For reliefs, how each 16x16 cell of a layer is filled, so that covered
+  // and empty parts cost the graphics card nothing.
+  enum Cover : uint8_t { kEmpty, kPartly, kFull };
+  static constexpr int kCell = 16;
+  std::vector<uint8_t> cover_[3];
   int layer_w_ = 0, layer_h_ = 0, tex_w_ = 0, tex_h_ = 0;
   uint32_t edge_color_ = 0;
 
@@ -93,6 +98,10 @@ class Scene3D {
   int target_w_ = 0, target_h_ = 0;
   SDL_Texture* filter_tex_ = nullptr;
   int filter_kind_ = -1;
+  // Smoothing is given up step by step when the computer can't keep the
+  // game at full speed.
+  float smooth_ = 2.0f;
+  int slow_frames_ = 0;
 
   float yaw_ = 0, pitch_ = 0, zoom_ = 1;               // chosen
   float yaw_now_ = 0, pitch_now_ = 0, zoom_now_ = 1;   // eased towards it

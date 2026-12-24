@@ -13,7 +13,7 @@ namespace apo {
 namespace {
 enum Item {
   kOnePlayer, kTwoHere, kTwoOnline, kGame, kSettings, kQuit,  // main page
-  kRom, kWide, kAspect, kFilter, kBorder, kRunAhead, kVsync, kFullscreen,  // settings page
+  kRom, kView, kWide, kAspect, kFilter, kBorder, kRunAhead, kVsync, kFullscreen,  // settings page
   kOverscan, kPunch, kFastInput, kPadSetup, kPadCheck, kBack, kCount
 };
 constexpr int kFirstSetting = kRom;
@@ -30,6 +30,7 @@ Detail detail_of(int item, const Settings& s) {
     case kSettings: return {Model::Gear, "Picture, controls and speed"};
     case kQuit: return {Model::Door, "Leave the apartment"};
     case kRom: return {Model::Chip, "Your own copy of the game. Or drag it onto this window"};
+    case kView: return {Model::VoxelBoxer, "3D: V or left stick click switches. C or LB/RB: angles"};
     case kWide: return {Model::WideTv, "Draws the arena to both edges"};
     case kAspect: return {Model::PixelHeart, "TV: as wide as on an old set. Square: exact pixels"};
     case kFilter: return {Model::CrtTv, "The look of an old screen"};
@@ -128,6 +129,7 @@ void Launcher::open_file_dialog() {
 void Launcher::change(int item, int dir) {
   switch (item) {
     case kGame: s_.game = next_version(s_.game, dir); break;
+    case kView: s_.view3d = !s_.view3d; break;
     case kWide: s_.widescreen = !s_.widescreen; break;
     case kAspect: s_.aspect = s_.aspect == PixelAspect::Tv ? PixelAspect::Square : PixelAspect::Tv; break;
     case kFilter: s_.filter = Filter((int(s_.filter) + dir + 3) % 3); break;
@@ -308,7 +310,7 @@ Launcher::Result Launcher::handle(const SDL_Event& e) {
       } else if (cursor_ == kOnePlayer) {
         s_.players = PlayerMode::Single;
         s_.save();
-        return Result::Start;
+        if (setup_.open_single() == PlayerSetup::Result::Start) return Result::Start;
       } else if (cursor_ == kQuit) {
         return Result::Quit;
       } else {
@@ -415,6 +417,7 @@ void Launcher::draw_menu() {
     native_found_ = std::filesystem::exists(
         std::filesystem::path(reinterpret_cast<const char8_t*>(
             (std::string(base ? base : "") + native_module_name(s_.game)).c_str())), ec);
+    for (int i = 0; i < 2; ++i) saved_[i] = careers_.peek(s_.game, i == 1);
   }
 
   auto onoff = [](bool v) { return std::string(v ? "On" : "Off"); };
@@ -427,6 +430,7 @@ void Launcher::draw_menu() {
       {"Settings", ""},
       {"Quit", ""},
       {"ROM file", file_name(s_.rom_for(s_.game))},
+      {"View", s_.view3d ? "3D" : "2D, the original picture"},
       {"Widescreen", onoff(s_.widescreen)},
       {"Pixel shape", s_.aspect == PixelAspect::Tv ? "TV (8:7)" : "Square"},
       {"Filter", filter_name(s_.filter)},
@@ -459,7 +463,7 @@ void Launcher::draw_menu() {
     look_.logo(mid - 74, 8, 116);
     look_.text(mid + 4, 24, "SETTINGS", Look::kGold, look_.crisp(2));
     y = 60;
-    item_h_ = 16;
+    item_h_ = 15;
   }
   const float k = settings ? 1 : look_.crisp(1.5f);
   for (int i = settings ? kFirstSetting : 0; i < (settings ? int(kCount) : kFirstSetting); ++i) {
@@ -481,7 +485,12 @@ void Launcher::draw_menu() {
     y += item_h_;
   }
 
-  look_.centered(mid, y + 8, d.caption, Look::kWhite);
+  std::string caption = d.caption;
+  if (cursor_ <= kTwoOnline) {
+    const CareerSave::Info& i = saved_[cursor_ == kOnePlayer ? 0 : 1];
+    if (i.found) caption = "Saved career: " + std::to_string(i.wins) + "-" + std::to_string(i.losses) + ". Continue it or start a new one";
+  }
+  look_.centered(mid, y + 8, caption, Look::kWhite);
 
   std::string line;
   Look::Rgb c = Look::kDim;
@@ -494,6 +503,10 @@ void Launcher::draw_menu() {
   } else {
     line = native_found_ ? "Native code ready" : "No native code for this game: using the interpreter";
   }
+#ifdef APO_VERSION
+  const std::string version = "v" APO_VERSION;
+  look_.text(cw - 12 - float(version.size()) * 8, 10, version, Look::kDim);
+#endif
   look_.centered(mid, ch - 48, line, c);
   look_.centered(mid, ch - 20, settings ? "Up/Down: move   Left/Right: change   B/Esc: back"
                                         : "Up/Down: move   A/Enter/click: choose   Esc: quit", Look::kSoft);

@@ -483,15 +483,42 @@ void Scene3D::update_relief(const Ppu& ppu, int hidden) {
         layer_px_[2][at] = argb(ppu.sprite_overhang(y)[x - 256]);
     }
   edge_color_ = base;
+
+  const int gw = (cw_ + kCell - 1) / kCell, gh = 240 / kCell;
+  for (int l = 1; l < 3; ++l) {
+    cover_[l].assign(size_t(gw) * gh, kEmpty);
+    for (int gy = 0; gy < gh; ++gy)
+      for (int gx = 0; gx < gw; ++gx) {
+        int filled = 0;
+        for (int y = 0; y < kCell; ++y)
+          for (int x = 0; x < kCell; ++x)
+            filled += layer_px_[l][size_t(gy * kCell + y) * cw_ + gx * kCell + x] != 0;
+        cover_[l][size_t(gy) * gw + gx] = filled == 0 ? kEmpty : filled == kCell * kCell ? kFull : kPartly;
+      }
+  }
 }
 
 void Scene3D::draw_relief() {
-  auto sheet = [&](SDL_Texture* tex, float z, float light) {
-    constexpr int kStep = 16;
+  const int gw = cw_ / kCell, gh = 240 / kCell;
+  auto cover = [&](int layer, int gx, int gy) {
+    return cover_[layer][size_t(std::clamp(gy, 0, gh - 1)) * gw + std::clamp(gx, 0, gw - 1)];
+  };
+  // Below the top sheet only the edges of things can be seen.
+  auto needed = [&](int layer, int gx, int gy, bool top) {
+    if (cover(layer, gx, gy) == kEmpty) return false;
+    if (top) return true;
+    for (int k = 0; k < 9; ++k)
+      if (cover(layer, gx + k % 3 - 1, gy + k / 3 - 1) != kFull) return true;
+    return false;
+  };
+  auto sheet = [&](int layer, float z, float light, bool top) {
+    SDL_Texture* tex = layer_tex_[layer];
+    constexpr int kStep = kCell;
     // One extra step all round repeats the outermost pixels, so a turned
     // picture still reaches the corners of the screen.
     for (int gy = -1; gy <= 240 / kStep; ++gy)
       for (int gx = -1; gx <= (cw_ + kStep - 1) / kStep; ++gx) {
+        if (!needed(layer, gx, gy, top)) continue;
         const bool out_x = gx < 0 || gx * kStep >= cw_, out_y = gy < 0 || gy * kStep >= 240;
         auto pos = [](int g, int n) { return g < 0 ? -160.0f : g * kStep > n ? float(n + 160) : float(std::min(g * kStep, n)); };
         const float xa = pos(gx, cw_), xb = out_x && gx > 0 ? float(cw_ + 160) : float(std::min((gx + 1) * kStep, cw_));
@@ -507,8 +534,8 @@ void Scene3D::draw_relief() {
       }
   };
   constexpr int kRaise = 8, kSpriteRaise = 14;
-  for (int i = 1; i <= kRaise; ++i) sheet(layer_tex_[1], float(i), i == kRaise ? 1.0f : 0.45f);
-  for (int i = kRaise + 1; i <= kSpriteRaise; ++i) sheet(layer_tex_[2], float(i), i == kSpriteRaise ? 1.0f : 0.55f);
+  for (int i = 1; i <= kRaise; ++i) sheet(1, float(i), i == kRaise ? 1.0f : 0.45f, i == kRaise);
+  for (int i = kRaise + 1; i <= kSpriteRaise; ++i) sheet(2, float(i), i == kSpriteRaise ? 1.0f : 0.55f, i == kSpriteRaise);
 }
 
 // ------------------------------------------------------------------- output
@@ -569,7 +596,12 @@ void Scene3D::draw(SDL_Renderer* ren, const Settings& s, int out_w, int out_h) {
   zoom_now_ += (zoom_ - zoom_now_) * ease;
 
   // Drawn larger and scaled down, which smooths the edges.
-  const float over = std::clamp(2400.0f / float(out_h), 1.0f, 2.0f);
+  slow_frames_ = dt > 1.0f / 54 ? slow_frames_ + 1 : 0;
+  if (slow_frames_ >= 30 && smooth_ > 1) {
+    smooth_ -= 0.5f;
+    slow_frames_ = 0;
+  }
+  const float over = std::clamp(2400.0f / float(out_h), 1.0f, smooth_);
   const int tw = int(float(out_w) * over), th = int(float(out_h) * over);
   if (!target_ || tw != target_w_ || th != target_h_) {
     if (target_) SDL_DestroyTexture(target_);

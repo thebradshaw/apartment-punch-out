@@ -61,7 +61,8 @@ class OnlineSession {
 
   // Hands over the running game. The host's game becomes the shared one; a
   // joiner's is replaced by it. Both must outlive the session or detach().
-  bool attach(Nes& nes, TurnTracker& turns, std::string& err);
+  // `resumed`: the host's `turns` already belong to a saved career.
+  bool attach(Nes& nes, TurnTracker& turns, std::string& err, bool resumed = false);
   void detach();
 
   // Before each frame: false = nothing to run yet (waiting for the other
