@@ -109,6 +109,10 @@ void Launcher::scan_for_roms() {
       }
     }
   }
+  // Someone with only one of the games can play it straight away.
+  if (s_.rom_for(s_.game).empty())
+    for (GameVersion v : {GameVersion::MikeTysonRev1, GameVersion::PunchOutUSA, GameVersion::GoldEdition})
+      if (!s_.rom_for(v).empty()) { s_.game = v; break; }
   if (found) { status_ = "Found " + std::to_string(found) + " ROM(s) next to the program."; s_.save(); }
 }
 

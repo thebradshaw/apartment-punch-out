@@ -8,6 +8,7 @@ out/
 *.ppm
 *.png
 !assets/*.png
+!docs/screenshots/*.png
 generated/
 native-*.dll
 native-*.so
