@@ -26,7 +26,7 @@ Agreed 2026-12-17.
 - [x] Launcher: game version, ROM per version (auto-detected), display and latency options, saved settings
 - [x] Punch button layout option (X = left, A = right on Xbox pads)
 - [x] Controller check in the launcher (measured report rate, direct-read input path)
-- [x] Program icon (original pixel-art beer bottle in front of a boxing glove)
+- [x] Program icon (original pixel-art pizza slice behind a boxing glove)
 - [x] Widescreen v3: per-side most-common tiles, diagonal repeat from clean rows, crowd band replaces posts and side stands
 - [x] Overscan hidden by default (top and bottom 8 lines, as on a TV)
 - [x] Launcher works fully with controller (stick or D-pad) and mouse; live controller report rate
