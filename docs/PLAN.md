@@ -49,7 +49,7 @@ Agreed 2026-12-17.
 
 - [x] Career saved automatically and continued from the launcher, for one player and
   for two (same room or online)
-- Version 1.0 is everything above
+- Version 1.0 is everything above. The 3D mode is not part of it
 
 ## 4. After 1.0: 3D mode
 - Voxel mode in the style of 3dSen, built from the player's ROM graphics
