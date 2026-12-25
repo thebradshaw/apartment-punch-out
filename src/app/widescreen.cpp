@@ -272,7 +272,8 @@ void WideExtender::extend(const Ppu& ppu, uint8_t* canvas, int canvas_w) {
   if (margin <= 0) return;
   bg_ = ppu.background();
 
-  if (ring_.draw(ppu, canvas, canvas_w)) return;
+  ring_shown_ = ring_.draw(ppu, canvas, canvas_w);
+  if (ring_shown_) return;
 
   if (scrolling && margin <= Ppu::kSide) {
     for (int y = 0; y < 240; ++y) {

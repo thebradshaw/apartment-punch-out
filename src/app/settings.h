@@ -19,6 +19,7 @@ struct Settings {
   bool widescreen = true;
   PixelAspect aspect = PixelAspect::Tv;
   Filter filter = Filter::None;
+  bool view3d = false;  // the 3D view (scene3d.h) instead of the flat picture
   bool border = false;
   // Hide the top and bottom 8 lines, as TVs did. Many NES games leave
   // stray tiles there because nobody was expected to see them.

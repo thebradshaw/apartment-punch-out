@@ -109,6 +109,7 @@ bool RingView::draw(const Ppu& p, uint8_t* canvas, int canvas_w) {
     if (row >= 10)
       for (int v = 4; v < 28 && mat < 0; ++v)
         if (is_mat(ring_tile(p, v, row))) mat = wide_pixel(p, y, v * 8 - s);
+    mat_[y] = mat;
     for (int i = 0; i < canvas_w; ++i) {
       const int rx = i - margin + s;  // pixel position in the ring
       const int v = rx >= 0 ? rx / 8 : -((7 - rx) / 8);

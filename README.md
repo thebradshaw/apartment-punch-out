@@ -75,6 +75,20 @@ swap after every fight, or only after a loss.
 When a fight ends, the bottom right corner shows whose turn it is, or
 "Switching to Player 2", for a few seconds.
 
+### 3D view
+
+Set View to 3D on the launcher's settings page, or press V (or click the left
+stick) in the game to switch between the flat picture and the
+3D view at any moment. It is built live from the picture the game draws, and
+play is the same in both.
+
+| Camera | Keyboard and mouse | Gamepad |
+|---|---|---|
+| Next ready-made view | C | RB (LB for the previous one) |
+| Turn | Drag with the left button | Right stick |
+| Zoom | Wheel | |
+| Reset | Right click | Click the right stick |
+
 F11 toggles fullscreen. F5 saves a state file of the exact moment (to send
 with bug reports) and F8 loads the last one. On Windows the files are in
 `%APPDATA%\ApartmentPunchOut\ApartmentPunchOut\states`.

@@ -66,6 +66,9 @@ class Ppu {
   // Which sprite drew each pixel of the frame: 0 = none, otherwise its
   // number in the sprite table plus one.
   const uint8_t* sprite_owner() const { return spr_owner_; }
+  // Colours of the sprites alone, 0xFF where there are none. Includes the
+  // parts the game hides behind the background, for the 3D view.
+  const uint8_t* sprite_layer() const { return spr_layer_; }
   // Sprite pixels cut off by the right edge (x = 256 to 263), 0xFF = none.
   const uint8_t* sprite_overhang(int line) const { return spr_over_[line]; }
   // Background straight from the nametables just beyond the left and right
@@ -135,6 +138,7 @@ class Ppu {
   uint8_t line_sy_[kHeight] = {};
   uint8_t bg_index_[kWidth * kHeight] = {};
   uint8_t spr_owner_[kWidth * kHeight] = {};
+  uint8_t spr_layer_[kWidth * kHeight] = {};
   uint8_t spr_over_[kHeight][8] = {};
   // Sprites as they were when the frame was drawn.
   uint8_t frame_oam_[256] = {};

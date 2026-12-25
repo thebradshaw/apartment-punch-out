@@ -68,6 +68,7 @@ if(APO_BUILD_APP)
     src/app/main.cpp src/app/settings.cpp src/app/video.cpp src/app/widescreen.cpp
   src/app/ring.cpp
   src/app/launcher.cpp src/app/player_setup.cpp
+  src/app/scene3d.cpp src/app/voxel.cpp
   src/app/look.cpp src/app/models.cpp src/app/pads.cpp)
   target_include_directories(apartment_punch_out PRIVATE src)
   target_compile_definitions(apartment_punch_out PRIVATE APO_VERSION="${PROJECT_VERSION}")

@@ -197,7 +197,7 @@ void Ppu::render_line(int line) {
     bg_out[x] = pal_[(b & 3) ? b : 0] & ((mask_ & 1) ? 0x30 : 0x3F);
     bg_index_[line * kWidth + x] = (b & 3) ? b : 0;
     uint8_t color = b;
-    uint8_t owner = 0;
+    uint8_t owner = 0, layer = 0xFF;
     if (show_spr && (x >= 8 || (mask_ & 0x04))) {
       for (int i = 0; i < line_spr_count_; ++i) {
         const LineSprite& s = line_spr_[i];
@@ -207,6 +207,7 @@ void Ppu::render_line(int line) {
         uint8_t px = uint8_t(((s.lo >> bit) & 1) | (((s.hi >> bit) & 1) << 1));
         if (!px) continue;
         if (s.zero && (b & 3) && x != 255) status_ |= 0x40;
+        if (!s.zero) layer = sprite_color(s.attr, px);
         if (!(b & 3) || !(s.attr & 0x20)) {
           color = uint8_t(0x10 | ((s.attr & 3) << 2) | px);
           owner = s.owner;
@@ -216,6 +217,7 @@ void Ppu::render_line(int line) {
     }
     out[x] = pal_[(color & 3) ? color : 0] & ((mask_ & 1) ? 0x30 : 0x3F);
     spr_owner_[line * kWidth + x] = owner;
+    spr_layer_[line * kWidth + x] = layer;
   }
 
   uint8_t* over = spr_over_[line];
@@ -300,7 +302,7 @@ bool Ppu::tick() {
       line_fy_[line_] = uint8_t(line_ & 7);
       line_sx_[line_] = 0;
       line_sy_[line_] = uint8_t(line_);
-      for (int x = 0; x < 256; ++x) spr_owner_[line_ * kWidth + x] = 0;
+      for (int x = 0; x < 256; ++x) { spr_owner_[line_ * kWidth + x] = 0; spr_layer_[line_ * kWidth + x] = 0xFF; }
       for (int k = 0; k < 8; ++k) spr_over_[line_][k] = 0xFF;
       for (int i = 0; i < kSide; ++i) side_r_[line_][i] = c;
       for (int i = 0; i < kSide + 8; ++i) side_l_[line_][i] = c;

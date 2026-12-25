@@ -19,6 +19,7 @@
 #include "app/career.h"
 #include "app/icon_data.h"
 #include "app/launcher.h"
+#include "app/scene3d.h"
 #include "app/settings.h"
 #include "app/turns.h"
 #include "app/video.h"
@@ -180,8 +181,37 @@ class Game {
     title_reset_ms_ = SDL_GetTicks() + 4000;
   }
 
+  // The 3D view: switched and steered at any time, also while watching.
+  bool view3d() const { return s_.view3d; }
+  void toggle_3d() {
+    s_.view3d = !s_.view3d;
+    s_.save();
+    if (s_.view3d) scene_.update(nes_.ppu(), s_);
+    else upload_flat();
+    show_hint(s_.view3d ? "3D VIEW" : "2D VIEW");
+  }
+  void next_view(int dir) { show_hint(std::string("VIEW: ") + scene_.next_view(dir)); }
+  void reset_view() { scene_.reset_view(); show_hint("VIEW RESET"); }
+  void orbit(float dx, float dy) { scene_.orbit(dx, dy); }
+  void zoom(float f) { scene_.zoom(f); }
+  // The camera of whichever controller is pushing its right stick.
+  void steer(SDL_Gamepad* const pads[2]) {
+    float x = 0, y = 0;
+    for (int i = 0; i < 2; ++i) {
+      if (!pads[i]) continue;
+      auto axis = [&](SDL_GamepadAxis a) {
+        const float v = float(SDL_GetGamepadAxis(pads[i], a)) / 32767.0f;
+        return std::abs(v) < 0.2f ? 0.0f : v;
+      };
+      x += axis(SDL_GAMEPAD_AXIS_RIGHTX);
+      y += axis(SDL_GAMEPAD_AXIS_RIGHTY);
+    }
+    scene_.steer(std::clamp(x, -1.0f, 1.0f), std::clamp(-y, -1.0f, 1.0f), 0);
+  }
+
   void stop() {
     career_.end();
+    scene_.release();
     online_.leave();
     if (audio_) SDL_DestroyAudioStream(audio_);
     audio_ = nullptr;
@@ -290,7 +320,17 @@ class Game {
     SDL_SetAudioStreamFrequencyRatio(audio_, float(1.0 + 0.005 * err));
   }
 
+  void show_hint(const std::string& t) {
+    hint_ = t;
+    hint_until_ = SDL_GetTicks() + 2000;
+  }
+
   void upload_frame() {
+    if (s_.view3d) scene_.update(nes_.ppu(), s_);
+    else upload_flat();
+  }
+
+  void upload_flat() {
     int w, h;
     video_.compose(nes_.ppu(), s_, w, h);
     if (!tex_ || w != tex_w_ || h != tex_h_) {
@@ -309,7 +349,9 @@ class Game {
     SDL_SetRenderLogicalPresentation(ren_, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED);
     SDL_SetRenderDrawColor(ren_, 0, 0, 0, 255);
     SDL_RenderClear(ren_);
-    if (tex_) {
+    if (s_.view3d) {
+      scene_.draw(ren_, s_, ww, wh);
+    } else if (tex_) {
       // Fit the picture, honouring the chosen pixel shape.
       float pic_w = float(VideoComposer::canvas_width(s_)) * VideoComposer::pixel_aspect(s_);
       float pic_h = float(VideoComposer::lines(s_));
@@ -324,6 +366,7 @@ class Game {
     // While we play on, an empty seat is only mentioned between fights.
     if (online_.active() && online_.my_turn() && !online_.partner_here() && !turns_.between_fights()) note.clear();
     if (pad_missing_) note = "PLAYER " + std::to_string(turns_.player() + 1) + ": CONNECT YOUR CONTROLLER";
+    if (note.empty() && SDL_GetTicks() < hint_until_) note = hint_;
     if (!note.empty()) draw_label(ren_, note, -1, ww, wh);
     SDL_RenderPresent(ren_);
   }
@@ -360,6 +403,9 @@ class Game {
   Nes::Snapshot snap_;
   TurnTracker turns_, saved_turns_;
   VideoComposer video_;
+  Scene3D scene_;
+  std::string hint_;  // what a camera or view button just did
+  Uint64 hint_until_ = 0;
   SDL_Texture* tex_ = nullptr;
   int tex_w_ = 0, tex_h_ = 0;
   SDL_AudioStream* audio_ = nullptr;
@@ -490,6 +536,22 @@ int main(int argc, char** argv) {
                     (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && e.gbutton.button == SDL_GAMEPAD_BUTTON_GUIDE);
         if (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_F5) game.save_state();
         if (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_F8) game.load_state();
+        // The 3D view: V or left stick click switches, C or the shoulder
+        // buttons pick an angle, the mouse or right stick turns it.
+        if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.scancode == SDL_SCANCODE_V) game.toggle_3d();
+        if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && e.gbutton.button == SDL_GAMEPAD_BUTTON_LEFT_STICK) game.toggle_3d();
+        if (game.view3d()) {
+          if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.scancode == SDL_SCANCODE_C) game.next_view(1);
+          if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
+            if (e.gbutton.button == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) game.next_view(1);
+            if (e.gbutton.button == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) game.next_view(-1);
+            if (e.gbutton.button == SDL_GAMEPAD_BUTTON_RIGHT_STICK) game.reset_view();
+          }
+          if (e.type == SDL_EVENT_MOUSE_MOTION && (e.motion.state & SDL_BUTTON_LMASK))
+            game.orbit(-e.motion.xrel * 0.005f, e.motion.yrel * 0.005f);
+          if (e.type == SDL_EVENT_MOUSE_WHEEL) game.zoom(std::exp(e.wheel.y * 0.1f));
+          if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_RIGHT) game.reset_view();
+        }
         if (back) {
           game.stop();
           launcher.refresh();
@@ -507,6 +569,7 @@ int main(int argc, char** argv) {
     }
     if (!running) break;
     if (in_game) {
+      game.steer(pads);
       game.update(pads);
     } else {
       SDL_Event none{};
