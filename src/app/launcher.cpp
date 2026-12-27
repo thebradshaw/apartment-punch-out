@@ -30,7 +30,7 @@ Detail detail_of(int item, const Settings& s) {
     case kSettings: return {Model::Gear, "Picture, controls and speed"};
     case kQuit: return {Model::Door, "Leave the apartment"};
     case kRom: return {Model::Chip, "Your own copy of the game. Or drag it onto this window"};
-    case kWide: return {Model::WideTv, "Draws the arena to both edges"};
+    case kWide: return {Model::WideTv, "Match your screen. 16:10 is for Steam Deck and many laptops"};
     case kAspect: return {Model::PixelHeart, "TV: as wide as on an old set. Square: exact pixels"};
     case kFilter: return {Model::CrtTv, "The look of an old screen"};
     case kBorder: return {Model::Frame, "A frame around the picture. When widescreen is off"};
@@ -43,6 +43,14 @@ Detail detail_of(int item, const Settings& s) {
     case kPadSetup: return {Model::PunchPad, "For a pad that doesn't work, or to change its buttons"};
     case kPadCheck: return {Model::Pad, "Measures how fast your controller reports"};
     default: return {Model::Bell, "Back to the main menu"};
+  }
+}
+
+const char* wide_name(Wide w) {
+  switch (w) {
+    case Wide::W16x9: return "16:9";
+    case Wide::W16x10: return "16:10";
+    default: return "Off";
   }
 }
 
@@ -132,7 +140,15 @@ void Launcher::open_file_dialog() {
 void Launcher::change(int item, int dir) {
   switch (item) {
     case kGame: s_.game = next_version(s_.game, dir); break;
-    case kWide: s_.widescreen = !s_.widescreen; break;
+    case kWide:
+      s_.widescreen = Wide((int(s_.widescreen) + dir + 3) % 3);
+      // An ordinary window takes the new shape too, so no bars appear.
+      if (!(SDL_GetWindowFlags(win_) & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MAXIMIZED))) {
+        int w, h;
+        SDL_GetWindowSize(win_, &w, &h);
+        SDL_SetWindowSize(win_, w, s_.window_height(w));
+      }
+      break;
     case kAspect: s_.aspect = s_.aspect == PixelAspect::Tv ? PixelAspect::Square : PixelAspect::Tv; break;
     case kFilter: s_.filter = Filter((int(s_.filter) + dir + 3) % 3); break;
     case kBorder: s_.border = !s_.border; break;
@@ -432,7 +448,7 @@ void Launcher::draw_menu() {
       {"Settings", ""},
       {"Quit", ""},
       {"ROM file", file_name(s_.rom_for(s_.game))},
-      {"Widescreen", onoff(s_.widescreen)},
+      {"Widescreen", wide_name(s_.widescreen)},
       {"Pixel shape", s_.aspect == PixelAspect::Tv ? "TV (8:7)" : "Square"},
       {"Filter", filter_name(s_.filter)},
       {"Border", onoff(s_.border)},

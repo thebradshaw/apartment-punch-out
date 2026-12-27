@@ -13,7 +13,7 @@ namespace apo {
 // same on every graphics driver.
 class VideoComposer {
  public:
-  // Width of the NES-pixel canvas before filters (256 when not widescreen).
+  // Width of the NES-pixel canvas before filters (256 when widescreen is off).
   static int canvas_width(const Settings& s);
   // Width of one NES pixel on screen relative to its height.
   static float pixel_aspect(const Settings& s) { return s.aspect == PixelAspect::Tv ? 8.0f / 7.0f : 1.0f; }

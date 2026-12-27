@@ -314,9 +314,9 @@ class Game {
       float pic_w = float(VideoComposer::canvas_width(s_)) * VideoComposer::pixel_aspect(s_);
       float pic_h = float(VideoComposer::lines(s_));
       float k = std::min(float(ww) / pic_w, float(wh) / pic_h);
-      if (s_.border && !s_.widescreen) k *= 0.92f;
+      if (s_.border && s_.widescreen == Wide::Off) k *= 0.92f;
       SDL_FRect dst{(ww - pic_w * k) / 2, (wh - pic_h * k) / 2, pic_w * k, pic_h * k};
-      if (s_.border && !s_.widescreen) draw_border(ren_, dst, ww, wh);
+      if (s_.border && s_.widescreen == Wide::Off) draw_border(ren_, dst, ww, wh);
       SDL_RenderTexture(ren_, tex_, nullptr, &dst);
     }
     draw_turn_label(ww, wh);
@@ -396,7 +396,7 @@ int main(int argc, char** argv) {
 
   load_pad_layouts();
 
-  SDL_Window* win = SDL_CreateWindow("Apartment Punch-Out", 1280, 720,
+  SDL_Window* win = SDL_CreateWindow("Apartment Punch-Out", 1280, settings.window_height(1280),
                                      SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
   SDL_Renderer* ren = SDL_CreateRenderer(win, nullptr);
   if (SDL_Surface* icon = SDL_CreateSurfaceFrom(kIconSize, kIconSize, SDL_PIXELFORMAT_RGBA32,

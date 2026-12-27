@@ -7,7 +7,13 @@
 namespace apo {
 
 int VideoComposer::canvas_width(const Settings& s) {
-  if (!s.widescreen) return 256;
+  if (s.widescreen == Wide::Off) return 256;
+  if (s.widescreen == Wide::W16x10) {
+    // Just wide enough to fill 16:10 (whole tiles would leave black bars
+    // above and below on a Steam Deck).
+    const float w = float(lines(s)) * 16.0f / 10.0f / pixel_aspect(s);
+    return 256 + int(std::ceil((w - 256.0f) / 2.0f)) * 2;
+  }
   // Wide enough to fill 16:9 at the visible height, rounded up to whole tiles per side.
   float w = float(lines(s)) * 16.0f / 9.0f / pixel_aspect(s);
   int margin = int(std::ceil((w - 256.0f) / 2.0f / 8.0f)) * 8;

@@ -7,6 +7,7 @@
 namespace apo {
 
 enum class Filter { None = 0, Scanlines = 1, Crt = 2 };
+enum class Wide { Off = 0, W16x9 = 1, W16x10 = 2 };
 enum class PixelAspect { Square = 0, Tv = 1 };  // Tv = 8:7, as on a CRT
 
 struct Settings {
@@ -16,7 +17,7 @@ struct Settings {
 
   PlayerMode players = PlayerMode::Single;
 
-  bool widescreen = true;
+  Wide widescreen = Wide::W16x9;
   PixelAspect aspect = PixelAspect::Tv;
   Filter filter = Filter::None;
   bool border = false;
@@ -35,6 +36,12 @@ struct Settings {
   // Online play meets at this relay (the one the Excite Truck port uses).
   std::string server = kDefaultServer;
   static constexpr const char* kDefaultServer = "wss://excite-netplay.bradshawyt.workers.dev";
+
+  // Height of a window of this width that the picture fills. Without
+  // widescreen the window stays 16:9, with room for the border.
+  int window_height(int width) const {
+    return widescreen == Wide::W16x10 ? width * 10 / 16 : width * 9 / 16;
+  }
 
   std::string& rom_for(GameVersion v);
   const std::string& rom_for(GameVersion v) const;

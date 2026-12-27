@@ -54,7 +54,7 @@ So that's how this version works: one career, two players, and the game keeps tr
 - **Same room or online.** In the same room, each player claims their own controller. Online, one player starts a game and gets a 4-letter code, and the other types it in. There is nothing to set up on your router.
 - **No added delay when you're fighting online.** The game runs on the computer of whoever has the controls. The other player watches the same fight a moment later.
 - **Three games in one launcher.** Mike Tyson's Punch-Out!!, Punch-Out!! featuring Mr. Dream, and the Japanese Gold Edition.
-- **Real widescreen.** The ring, crowd and wall fill a 16:9 screen, the training scene shows the whole skyline, and Mario walks in from the edge.
+- **Real widescreen.** The ring, crowd and wall fill a 16:9 or 16:10 screen, the training scene shows the whole skyline, and Mario walks in from the edge.
 - **Very low input lag.** The controller is read right before each game frame, and run-ahead (0 to 2 frames) hides the delay built into the original game.
 - **Made for fast displays.** The game keeps its original 60 Hz speed, and each frame is shown at the next refresh of a 120 Hz or faster screen.
 - **Automatic career save.** Your career is saved between rounds and fights, including the record and whose turn it is. Choose Continue in the launcher.
@@ -86,7 +86,7 @@ When a fight ends, the bottom right corner shows whose turn it is for a few seco
 
 ## Steam Deck and Linux
 
-In Desktop Mode, unpack the download, then add `apartment_punch_out` to Steam as a non-Steam game. It needs a 64-bit system with glibc 2.38 or newer, such as an up-to-date SteamOS or Ubuntu 24.04. This build has had less testing than the Windows one.
+In Desktop Mode, unpack the download, then add `apartment_punch_out` to Steam as a non-Steam game. To fill the Deck's own screen, set **Widescreen** to 16:10 in Settings. It needs a 64-bit system with glibc 2.38 or newer, such as an up-to-date SteamOS or Ubuntu 24.04. This build has had less testing than the Windows one.
 
 ## Building
 
