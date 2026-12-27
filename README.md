@@ -8,7 +8,7 @@
   &nbsp;
   <a href="https://github.com/thebradshaw/apartment-punch-out/releases/latest/download/apartment-punch-out-steam-deck.tar.gz"><img alt="Download for Steam Deck and Linux" src="https://img.shields.io/badge/Download-Steam%20Deck%20%2F%20Linux-0a3a66?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0id2hpdGUiPjxwYXRoIGQ9Ik0xMiAxQzkgMSA3LjYgMy41IDcuNiA2LjNjMCAxLjYtLjQgMi42LTEuNCA0LjFDNC45IDEyLjMgNCAxNC4yIDQgMTYuM2MwIDEuMi40IDIuMSAxIDIuOC0uNi4zLTEuNi43LTEuNiAxLjYgMCAxIDEuNCAxLjMgMy42IDIuMSAxIC40IDEuOC4yIDIuMy0uNGg1LjRjLjUuNiAxLjMuOCAyLjMuNCAyLjItLjggMy42LTEuMSAzLjYtMi4xIDAtLjktMS0xLjMtMS42LTEuNi42LS43IDEtMS42IDEtMi44IDAtMi4xLS45LTQtMi4yLTUuOS0xLTEuNS0xLjQtMi41LTEuNC00LjFDMTYuNCAzLjUgMTUgMSAxMiAxeiIvPjxlbGxpcHNlIGN4PSIxMiIgY3k9IjE1LjUiIHJ4PSI0IiByeT0iNC44IiBmaWxsPSIjNTU1Ii8%2BPGNpcmNsZSBjeD0iMTAuNCIgY3k9IjUuNiIgcj0iMSIgZmlsbD0iIzU1NSIvPjxjaXJjbGUgY3g9IjEzLjYiIGN5PSI1LjYiIHI9IjEiIGZpbGw9IiM1NTUiLz48cGF0aCBkPSJNMTAuNSA3LjZoM0wxMiA5LjN6IiBmaWxsPSIjZjViODAwIi8%2BPC9zdmc%2B" height="44"></a>
 </p>
-<p align="center"><a href="https://github.com/thebradshaw/apartment-punch-out/releases/latest"><img alt="Latest release: 1.0" src="https://img.shields.io/badge/latest%20release-1.0-d71920?style=flat-square"></a></p>
+<p align="center"><a href="https://github.com/thebradshaw/apartment-punch-out/releases/latest"><img alt="Latest release: 1.1" src="https://img.shields.io/badge/latest%20release-1.1-d71920?style=flat-square"></a></p>
 
 <p align="center"><img alt="Little Mac dodging Mike Tyson's uppercut, in widescreen" src="docs/screenshots/tyson.png" width="820"></p>
 
