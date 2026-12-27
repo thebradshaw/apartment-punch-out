@@ -8,7 +8,7 @@
   &nbsp;
   <a href="https://github.com/thebradshaw/apartment-punch-out/releases/latest/download/apartment-punch-out-steam-deck.tar.gz"><img alt="Download for Steam Deck and Linux" src="https://img.shields.io/badge/Download-Steam%20Deck%20%2F%20Linux-0a3a66?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0id2hpdGUiPjxwYXRoIGQ9Ik0xMiAxQzkgMSA3LjYgMy41IDcuNiA2LjNjMCAxLjYtLjQgMi42LTEuNCA0LjFDNC45IDEyLjMgNCAxNC4yIDQgMTYuM2MwIDEuMi40IDIuMSAxIDIuOC0uNi4zLTEuNi43LTEuNiAxLjYgMCAxIDEuNCAxLjMgMy42IDIuMSAxIC40IDEuOC4yIDIuMy0uNGg1LjRjLjUuNiAxLjMuOCAyLjMuNCAyLjItLjggMy42LTEuMSAzLjYtMi4xIDAtLjktMS0xLjMtMS42LTEuNi42LS43IDEtMS42IDEtMi44IDAtMi4xLS45LTQtMi4yLTUuOS0xLTEuNS0xLjQtMi41LTEuNC00LjFDMTYuNCAzLjUgMTUgMSAxMiAxeiIvPjxlbGxpcHNlIGN4PSIxMiIgY3k9IjE1LjUiIHJ4PSI0IiByeT0iNC44IiBmaWxsPSIjNTU1Ii8%2BPGNpcmNsZSBjeD0iMTAuNCIgY3k9IjUuNiIgcj0iMSIgZmlsbD0iIzU1NSIvPjxjaXJjbGUgY3g9IjEzLjYiIGN5PSI1LjYiIHI9IjEiIGZpbGw9IiM1NTUiLz48cGF0aCBkPSJNMTAuNSA3LjZoM0wxMiA5LjN6IiBmaWxsPSIjZjViODAwIi8%2BPC9zdmc%2B" height="44"></a>
 </p>
-<p align="center"><a href="https://github.com/thebradshaw/apartment-punch-out/releases/latest"><img alt="Latest release: 1.0" src="https://img.shields.io/badge/latest%20release-1.0-d71920?style=flat-square"></a></p>
+<p align="center"><a href="https://github.com/thebradshaw/apartment-punch-out/releases/latest"><img alt="Latest release: 1.1" src="https://img.shields.io/badge/latest%20release-1.1-d71920?style=flat-square"></a></p>
 
 <p align="center"><img alt="Little Mac dodging Mike Tyson's uppercut, in widescreen" src="docs/screenshots/tyson.png" width="820"></p>
 
@@ -54,7 +54,7 @@ So that's how this version works: one career, two players, and the game keeps tr
 - **Same room or online.** In the same room, each player claims their own controller. Online, one player starts a game and gets a 4-letter code, and the other types it in. There is nothing to set up on your router.
 - **No added delay when you're fighting online.** The game runs on the computer of whoever has the controls. The other player watches the same fight a moment later.
 - **Three games in one launcher.** Mike Tyson's Punch-Out!!, Punch-Out!! featuring Mr. Dream, and the Japanese Gold Edition.
-- **Real widescreen.** The ring, crowd and wall fill a 16:9 screen, the training scene shows the whole skyline, and Mario walks in from the edge.
+- **Real widescreen.** The ring, crowd and wall fill a 16:9 or 16:10 screen, the training scene shows the whole skyline, and Mario walks in from the edge.
 - **Very low input lag.** The controller is read right before each game frame, and run-ahead (0 to 2 frames) hides the delay built into the original game.
 - **Made for fast displays.** The game keeps its original 60 Hz speed, and each frame is shown at the next refresh of a 120 Hz or faster screen.
 - **Automatic career save.** Your career is saved between rounds and fights, including the record and whose turn it is. Choose Continue in the launcher.
@@ -86,7 +86,7 @@ When a fight ends, the bottom right corner shows whose turn it is for a few seco
 
 ## Steam Deck and Linux
 
-In Desktop Mode, unpack the download, then add `apartment_punch_out` to Steam as a non-Steam game. It needs a 64-bit system with glibc 2.38 or newer, such as an up-to-date SteamOS or Ubuntu 24.04. This build has had less testing than the Windows one.
+In Desktop Mode, unpack the download, then add `apartment_punch_out` to Steam as a non-Steam game. To fill the Deck's own screen, set **Widescreen** to 16:10 in Settings. It needs a 64-bit system with glibc 2.38 or newer, such as an up-to-date SteamOS or Ubuntu 24.04. This build has had less testing than the Windows one.
 
 ## Building
 
